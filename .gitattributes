@@ -1,0 +1,5 @@
+# Keep LF line endings in the repository on every OS, so Go sources, SQL
+# migrations and scripts are identical on Windows and Linux.
+* text=auto eol=lf
+*.png binary
+*.ico binary

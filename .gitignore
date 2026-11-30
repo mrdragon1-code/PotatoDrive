@@ -1,0 +1,13 @@
+/bin/
+/dist/
+*.exe
+*.test
+*.out
+/web/node_modules/
+/web/dist/
+/desktop/src-tauri/target/
+/desktop/node_modules/
+/data/
+*.db
+*.db-wal
+*.db-shm

@@ -1,0 +1,189 @@
+package main
+
+import (
+	"context"
+	"crypto/tls"
+	"errors"
+	"flag"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strconv"
+	"syscall"
+	"time"
+
+	"golang.org/x/crypto/ssh"
+
+	"potatodrive/internal/accounts"
+	"potatodrive/internal/httpapi"
+	"potatodrive/internal/sftpd"
+	"potatodrive/internal/tlscert"
+	"potatodrive/internal/webdavd"
+)
+
+func cmdServe(args []string) error {
+	var listen, sftpListen, domain, origin, certFile, keyFile string
+	var maxUploadMiB int64
+	var shareRoots []string
+	dir, err := parse("serve", args, func(fs *flag.FlagSet) {
+		fs.Func("share-root", "`folder` under which admins may create shares from the web; repeat for more",
+			func(v string) error {
+				abs, err := filepath.Abs(v)
+				if err != nil {
+					return err
+				}
+				if info, err := os.Stat(abs); err != nil || !info.IsDir() {
+					return fmt.Errorf("%s is not an existing folder", abs)
+				}
+				shareRoots = append(shareRoots, abs)
+				return nil
+			})
+		fs.StringVar(&listen, "listen", ":8443", "`address` for HTTPS and WebDAV")
+		fs.StringVar(&sftpListen, "sftp-listen", ":2222", "`address` for SFTP; empty turns SFTP off")
+		fs.StringVar(&domain, "domain", "localhost", "host `name` clients use; passkeys are bound to it")
+		fs.StringVar(&origin, "origin", "", "full `URL` clients open, if not https://DOMAIN:PORT")
+		fs.StringVar(&certFile, "cert", "", "TLS certificate `file`; a self-signed one is made if empty")
+		fs.StringVar(&keyFile, "key", "", "TLS private key `file`, with -cert")
+		fs.Int64Var(&maxUploadMiB, "max-upload", 16*1024, "largest accepted file in `MiB`")
+	})
+	if err != nil {
+		return err
+	}
+	if (certFile == "") != (keyFile == "") {
+		return errors.New("-cert and -key go together")
+	}
+	_, port, err := net.SplitHostPort(listen)
+	if err != nil {
+		return fmt.Errorf("-listen %q: %w", listen, err)
+	}
+	if origin == "" {
+		origin = "https://" + net.JoinHostPort(domain, port)
+		if port == "443" {
+			origin = "https://" + domain
+		}
+	}
+	if u, err := url.Parse(origin); err != nil || u.Scheme != "https" || u.Host == "" || u.Path != "" {
+		return fmt.Errorf("-origin %q must look like https://host[:port]", origin)
+	}
+
+	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+
+	// Passkeys need a domain name: browsers refuse them on a bare IP address.
+	var passkeys *accounts.PasskeyConfig
+	if net.ParseIP(domain) == nil {
+		passkeys = &accounts.PasskeyConfig{RPID: domain, DisplayName: "PotatoDrive", Origins: []string{origin}}
+	} else {
+		log.Warn("passkeys are off: they need a domain name, not an IP address", "domain", domain)
+	}
+
+	a, err := openApp(dir, passkeys)
+	if err != nil {
+		return err
+	}
+	defer a.Close()
+
+	cert, err := loadCertificate(dir, certFile, keyFile, domain)
+	if err != nil {
+		return err
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	cfg := httpapi.DefaultConfig
+	cfg.MaxUploadBytes = maxUploadMiB << 20
+	cfg.ShareRoots = shareRoots
+	cfg.DAV = webdavd.New(a.acc, a.store, a.audit, cfg.MaxUploadBytes, log)
+	api := httpapi.New(a.acc, a.store, a.audit, cfg, log)
+
+	sftpFingerprint := "off"
+	if sftpListen != "" {
+		hostKey, err := sftpd.LoadOrCreateHostKey(filepath.Join(a.dir, "ssh_host_ed25519_key"))
+		if err != nil {
+			return err
+		}
+		ln, err := net.Listen("tcp", sftpListen)
+		if err != nil {
+			return fmt.Errorf("SFTP: %w", err)
+		}
+		sftpFingerprint = ssh.FingerprintSHA256(hostKey.PublicKey()) + " on " + sftpListen
+		scfg := sftpd.DefaultConfig
+		scfg.MaxFileBytes = cfg.MaxUploadBytes
+		srv := sftpd.New(a.acc, a.store, a.audit, hostKey, scfg, log)
+		go func() {
+			if err := srv.Serve(ctx, ln); err != nil {
+				log.Error("SFTP server stopped", "err", err)
+			}
+		}()
+	}
+	go housekeeping(ctx, a, api, log)
+	srv := &http.Server{
+		Addr:              listen,
+		Handler:           api.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+		MaxHeaderBytes:    64 << 10,
+		TLSConfig:         &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{cert}},
+		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
+	}
+
+	users, err := a.store.ListUsers(ctx)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("PotatoDrive %s\n  Open:        %s\n  Drive:       %s/dav/ (WebDAV, sign in with an app token)\n  SFTP:        %s\n  Data:        %s\n  Certificate: %s\n",
+		version, origin, origin, sftpFingerprint, a.dir, tlscert.Fingerprint(cert))
+	if len(users) == 0 {
+		fmt.Printf("  No users yet. Create the first one with:\n    potatod useradd -data %s -name admin -admin\n",
+			strconv.Quote(a.dir))
+	}
+
+	errc := make(chan error, 1)
+	go func() { errc <- srv.ListenAndServeTLS("", "") }()
+	select {
+	case err := <-errc:
+		return err
+	case <-ctx.Done():
+	}
+	log.Info("shutting down")
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	return srv.Shutdown(shutdownCtx)
+}
+
+func loadCertificate(dir, certFile, keyFile, domain string) (tls.Certificate, error) {
+	if certFile != "" {
+		return tls.LoadX509KeyPair(certFile, keyFile)
+	}
+	hosts := []string{"localhost", "127.0.0.1", "::1", domain}
+	if h, err := os.Hostname(); err == nil {
+		hosts = append(hosts, h)
+	}
+	return tlscert.LoadOrCreate(filepath.Join(dir, "tls"), hosts)
+}
+
+// housekeeping deletes expired sessions, abandoned resumable uploads and
+// expired link unlocks once an hour.
+func housekeeping(ctx context.Context, a *app, api *httpapi.Server, log *slog.Logger) {
+	t := time.NewTicker(time.Hour)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case now := <-t.C:
+			if _, err := a.store.DeleteExpiredSessions(ctx, now); err != nil && ctx.Err() == nil {
+				log.Warn("could not delete expired sessions", "err", err)
+			}
+			if err := api.SweepUploads(ctx, now); err != nil && ctx.Err() == nil {
+				log.Warn("could not clean up abandoned uploads", "err", err)
+			}
+			api.SweepGrants(now)
+		}
+	}
+}
