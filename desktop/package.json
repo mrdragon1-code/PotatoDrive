@@ -1,0 +1,15 @@
+{
+  "name": "potatodrive-desktop",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.0"
+  },
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "bundle": "node scripts/bundle.mjs"
+  }
+}
