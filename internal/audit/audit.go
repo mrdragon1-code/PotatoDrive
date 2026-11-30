@@ -98,9 +98,9 @@ func (l *Log) mac(prev []byte, r store.AuditRow) []byte {
 	}
 	var num [8]byte
 	put(prev)
-	binary.BigEndian.PutUint64(num[:], uint64(r.At.Unix()))
+	binary.BigEndian.PutUint64(num[:], uint64(r.At.Unix())) // #nosec G115 -- the bit pattern of the timestamp is what is hashed; a negative time wraps the same way every time
 	put(num[:])
-	binary.BigEndian.PutUint64(num[:], uint64(r.ActorID))
+	binary.BigEndian.PutUint64(num[:], uint64(r.ActorID)) // #nosec G115 -- ids are never negative; zero stands for no actor
 	put(num[:])
 	for _, f := range []string{r.Actor, r.IP, r.Action, r.Target, r.Outcome, r.Detail} {
 		put([]byte(f))

@@ -182,7 +182,7 @@ func (h *Hasher) Verify(ctx context.Context, password, encoded string) (ok, reha
 		return false, false, err
 	}
 	defer h.release()
-	got := argon2.IDKey([]byte(password), salt, p.Iterations, p.MemoryKiB, p.Parallelism, uint32(len(want)))
+	got := argon2.IDKey([]byte(password), salt, p.Iterations, p.MemoryKiB, p.Parallelism, uint32(len(want))) // #nosec G115 -- decode checked the stored key to be 16 to 64 bytes
 	ok = subtle.ConstantTimeCompare(got, want) == 1
 	return ok, ok && p.weakerThan(h.params), nil
 }
@@ -223,11 +223,11 @@ func decode(s string) (p Params, salt, key []byte, err error) {
 			return p, nil, nil, ErrBadHash
 		}
 	}
-	p.MemoryKiB, p.Iterations = uint32(vals[0]), uint32(vals[1])
+	p.MemoryKiB, p.Iterations = uint32(vals[0]), uint32(vals[1]) // #nosec G115 -- parsed with ParseUint to 32 bits, so the values fit
 	if vals[2] > maxParallelism {
 		return p, nil, nil, ErrBadHash
 	}
-	p.Parallelism = uint8(vals[2])
+	p.Parallelism = uint8(vals[2]) // #nosec G115 -- checked against maxParallelism just above
 	if p.MemoryKiB < 8 || p.MemoryKiB > maxMemoryKiB || p.Iterations < 1 || p.Iterations > maxIterations || p.Parallelism < 1 {
 		return p, nil, nil, ErrBadHash
 	}
@@ -238,6 +238,6 @@ func decode(s string) (p Params, salt, key []byte, err error) {
 	if key, err = b64.DecodeString(parts[5]); err != nil || len(key) < 16 || len(key) > 64 {
 		return p, nil, nil, ErrBadHash
 	}
-	p.SaltLen, p.KeyLen = uint32(len(salt)), uint32(len(key))
+	p.SaltLen, p.KeyLen = uint32(len(salt)), uint32(len(key)) // #nosec G115 -- salt and key lengths were checked to be 8 to 64 bytes just above
 	return p, salt, key, nil
 }

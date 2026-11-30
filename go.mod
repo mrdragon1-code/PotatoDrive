@@ -2,6 +2,11 @@ module potatodrive
 
 go 1.27.4
 
+// Listeners use plain TCP. Go would open multipath TCP sockets by default,
+// which the Linux sandbox rules (Landlock network rules, systemd address
+// families) cannot tell apart from TCP and so cannot restrict.
+godebug multipathtcp=0
+
 require (
 	github.com/fxamacker/cbor/v2 v2.10.0
 	github.com/go-webauthn/webauthn v0.18.2

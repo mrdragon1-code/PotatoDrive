@@ -51,6 +51,7 @@ func (s *Store) SpaceBetween(ctx context.Context, since, until time.Time, shareI
 		args = append(args, id)
 	}
 	args = append(args, Day(until).Unix(), from)
+	// #nosec G202 -- the only text added is a run of ? placeholders; every value is bound
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT h.share_id, h.bytes, h.files FROM space_history h
 		  WHERE h.share_id IN (`+marks+`)

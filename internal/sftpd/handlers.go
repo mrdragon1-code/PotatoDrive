@@ -175,7 +175,7 @@ func (h *handlers) setstat(r *sftp.Request) error {
 	attrs := r.Attributes()
 	if r.AttrFlags().Size {
 		// A "truncate" can also grow a file; the same cap applies.
-		if attrs.Size > uint64(h.maxFile) {
+		if attrs.Size > uint64(h.maxFile) { // #nosec G115 -- attrs.Size was just checked not to exceed maxFile, an int64
 			return sftp.ErrSSHFxFailure
 		}
 		pl, err := h.fs.Writable(h.ctx, r.Filepath)
@@ -186,8 +186,8 @@ func (h *handlers) setstat(r *sftp.Request) error {
 		if err != nil {
 			return status(err)
 		}
-		err = f.Truncate(int64(attrs.Size))
-		f.Close()
+		err = f.Truncate(int64(attrs.Size)) // #nosec G115 -- attrs.Size was just checked not to exceed maxFile, an int64
+		_ = f.Close()
 		h.record("sftp.truncate", target(pl), outcome(err))
 		return status(err)
 	}

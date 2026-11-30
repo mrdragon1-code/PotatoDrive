@@ -121,7 +121,7 @@ func (s *Store) SetUserDisabled(ctx context.Context, id int64, disabled bool) er
 	}
 	if n == 0 {
 		// Give back the only connection before looking again.
-		tx.Rollback()
+		_ = tx.Rollback()
 		return s.refusedOrMissing(ctx, id)
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ?`, id); err != nil {

@@ -85,7 +85,7 @@ func (s *Store) DeleteUpload(ctx context.Context, id string) error {
 }
 
 func (s *Store) listUploads(ctx context.Context, where string, arg any) ([]Upload, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+uploadColumns+` FROM uploads WHERE `+where+` ORDER BY created_at`, arg)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+uploadColumns+` FROM uploads WHERE `+where+` ORDER BY created_at`, arg) // #nosec G202 -- the added text is a constant list of columns and a fixed clause chosen by this file's own callers; the value is bound
 	if err != nil {
 		return nil, err
 	}

@@ -73,7 +73,7 @@ func (b *Box) Open(sealed, aad []byte) ([]byte, error) {
 // that comes from the permissions of the folder it is created in, so keep it
 // in the server's own data directory.
 func LoadOrCreateKey(path string) ([]byte, error) {
-	key, err := os.ReadFile(path)
+	key, err := os.ReadFile(path) // #nosec G304 -- the server's own key file, in its data folder
 	if err == nil {
 		if len(key) != KeySize {
 			return nil, fmt.Errorf("secretbox: key file %s has %d bytes, want %d", path, len(key), KeySize)
@@ -88,7 +88,7 @@ func LoadOrCreateKey(path string) ([]byte, error) {
 	if _, err := rand.Read(key); err != nil {
 		return nil, err
 	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) // #nosec G304 -- the server's own key file, in its data folder
 	if errors.Is(err, fs.ErrExist) {
 		// Another process created it between our read and our create.
 		return LoadOrCreateKey(path)
@@ -97,17 +97,17 @@ func LoadOrCreateKey(path string) ([]byte, error) {
 		return nil, err
 	}
 	if _, err := f.Write(key); err != nil {
-		f.Close()
-		os.Remove(path)
+		_ = f.Close()
+		_ = os.Remove(path)
 		return nil, err
 	}
 	if err := f.Sync(); err != nil {
-		f.Close()
-		os.Remove(path)
+		_ = f.Close()
+		_ = os.Remove(path)
 		return nil, err
 	}
 	if err := f.Close(); err != nil {
-		os.Remove(path)
+		_ = os.Remove(path)
 		return nil, err
 	}
 	return key, nil

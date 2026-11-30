@@ -234,7 +234,7 @@ func (s *Server) receiveUpload(w http.ResponseWriter, r *http.Request, fsys *vfs
 	done := false
 	defer func() {
 		if !done {
-			f.Close()
+			_ = f.Close()
 			_ = fsys.Remove(tmp)
 		}
 	}()

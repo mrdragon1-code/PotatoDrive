@@ -1,0 +1,64 @@
+[Unit]
+Description=PotatoDrive file server
+Documentation=https://github.com/mrdragon1-code/PotatoDrive
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+User=potatodrive
+Group=potatodrive
+
+# The database, the host keys and the certificate live here, readable by the
+# service alone. systemd creates the folder and gives it to the user above.
+StateDirectory=potatodrive
+StateDirectoryMode=0700
+
+# Plain ports above 1023, so the service holds no privileged capability.
+ExecStart=/usr/local/bin/potatod serve -data /var/lib/potatodrive -listen :8443 -sftp-listen :2222 -share-root /srv/potatodrive
+Restart=on-failure
+RestartSec=3
+
+# --- What the service may touch -------------------------------------------
+# The whole file system is read-only for it except its own state and the
+# folders it publishes. Shares outside /srv/potatodrive, such as a folder in a
+# home directory, need a drop-in file (systemctl edit potatod) with
+#   [Service]
+#   ReadWritePaths=/path/to/the/folder
+# and ProtectHome=no if the folder is under /home.
+ProtectSystem=strict
+ReadWritePaths=-/srv/potatodrive
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+
+# --- What it may do --------------------------------------------------------
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+# Go listeners use plain TCP (see go.mod), which this keeps to sockets of the
+# families above. The filter below is the set systemd keeps for ordinary
+# services; a call outside it fails with EPERM instead of killing the process.
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+
+# --- What it can see of the machine ---------------------------------------
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+PrivateIPC=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

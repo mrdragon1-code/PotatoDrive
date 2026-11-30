@@ -100,7 +100,7 @@ func New(acc *accounts.Service, st *store.Store, auditLog *audit.Log, hostKey ss
 func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	go func() {
 		<-ctx.Done()
-		ln.Close()
+		_ = ln.Close()
 	}()
 	for {
 		conn, err := ln.Accept()
@@ -178,7 +178,7 @@ func (c *idleConn) Write(p []byte) (int, error) {
 func (s *Server) handle(ctx context.Context, raw net.Conn) {
 	ip := addrOf(raw)
 	if !s.admit(ip) {
-		raw.Close()
+		_ = raw.Close()
 		return
 	}
 	defer s.leave(ip)
@@ -250,11 +250,11 @@ func (s *Server) watch(ctx context.Context, conn ssh.Conn, keyID int64) {
 	for {
 		select {
 		case <-ctx.Done():
-			conn.Close()
+			_ = conn.Close()
 			return
 		case <-t.C:
 			if !s.acc.SSHKeyValid(ctx, keyID) {
-				conn.Close()
+				_ = conn.Close()
 				return
 			}
 		}
@@ -268,7 +268,7 @@ func isSFTPSubsystem(payload []byte) bool {
 		return false
 	}
 	n := binary.BigEndian.Uint32(payload)
-	return uint64(n) == uint64(len(payload)-4) && string(payload[4:]) == "sftp"
+	return uint64(n) == uint64(len(payload)-4) && string(payload[4:]) == "sftp" // #nosec G115 -- payload has at least 4 bytes here, so the length is not negative
 }
 
 // session waits for the sftp subsystem request and refuses everything else:
@@ -292,8 +292,8 @@ func (s *Server) session(ctx context.Context, ch ssh.Channel, reqs <-chan *ssh.R
 		if err := server.Serve(); err != nil && !errors.Is(err, os.ErrClosed) {
 			s.log.Debug("sftp session ended", "user", who.Name, "err", err)
 		}
-		server.Close()
-		view.Close()
+		_ = server.Close()
+		_ = view.Close()
 		return
 	}
 }
@@ -301,7 +301,7 @@ func (s *Server) session(ctx context.Context, ch ssh.Channel, reqs <-chan *ssh.R
 // LoadOrCreateHostKey reads the server's Ed25519 host key from path, creating
 // it on first start.
 func LoadOrCreateHostKey(path string) (ssh.Signer, error) {
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile(path) // #nosec G304 -- the server's own host key file, in its data folder
 	if err == nil {
 		return ssh.ParsePrivateKey(raw)
 	}
@@ -316,13 +316,13 @@ func LoadOrCreateHostKey(path string) (ssh.Signer, error) {
 	if err != nil {
 		return nil, err
 	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) // #nosec G304 -- the server's own host key file, in its data folder
 	if err != nil {
 		return nil, err
 	}
 	if _, err := f.Write(pem.EncodeToMemory(block)); err != nil {
-		f.Close()
-		os.Remove(path)
+		_ = f.Close()
+		_ = os.Remove(path)
 		return nil, err
 	}
 	if err := f.Close(); err != nil {

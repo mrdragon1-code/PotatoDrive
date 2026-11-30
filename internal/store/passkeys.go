@@ -99,7 +99,7 @@ func (s *Store) AddPasskey(ctx context.Context, p Passkey) (Passkey, error) {
 	return p, nil
 }
 
-const passkeyColumns = "id, user_id, rp_id, credential_id, name, data, created_at, last_used_at"
+const passkeyColumns = "id, user_id, rp_id, credential_id, name, data, created_at, last_used_at" // #nosec G101 -- a list of column names, not a credential
 
 func scanPasskey(sc scanner) (Passkey, error) {
 	var p Passkey

@@ -43,6 +43,7 @@ func (s *Store) ListACL(ctx context.Context, shareID int64) ([]ACLEntry, error) 
 
 // GroupMembers returns the users in a group, ordered by name.
 func (s *Store) GroupMembers(ctx context.Context, groupID int64) ([]User, error) {
+	// #nosec G202 -- the added text is a constant list of column names; the group id is bound
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT `+prefixed("u.", userColumns)+`
 		   FROM users u JOIN memberships m ON m.user_id = u.id

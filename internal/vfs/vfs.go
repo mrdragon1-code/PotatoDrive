@@ -183,7 +183,7 @@ func (f *FS) OpenFile(name string, flag int, perm fs.FileMode) (*os.File, error)
 		err = ErrNotRegular
 	}
 	if err != nil {
-		file.Close()
+		_ = file.Close()
 		return nil, pathErr("open", name, err)
 	}
 	return file, nil

@@ -45,6 +45,8 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - name: Install
         run: npm ci
+      - name: Known vulnerabilities in the dependencies
+        run: npm audit --audit-level=high
       - name: Type-check
         run: npm run check
       - name: Build within budget
@@ -78,3 +80,84 @@ jobs:
           GOARCH: amd64
           CGO_ENABLED: "0"
         run: go build -trimpath -ldflags "-s -w" -o /dev/null ./cmd/potatod
+
+  # Known vulnerabilities in the Go dependencies and the standard library as
+  # used, the security linter (every exception in the code carries its reason),
+  # and a short fuzzing of what keeps paths inside a share. On Linux the fuzzer
+  # also makes links that point outside the share.
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+      - name: gosec
+        run: go run github.com/securego/gosec/v2/cmd/gosec@v2.30.0 -exclude-dir=web ./...
+      - name: Fuzz the confinement of paths
+        run: |
+          go test -run='^$' -fuzz='^FuzzOperationsStayInside$' -fuzztime=40s ./internal/vfs
+          go test -run='^$' -fuzz='^FuzzClean$' -fuzztime=20s ./internal/vfs
+          go test -run='^$' -fuzz='^FuzzCleanPath$' -fuzztime=20s ./internal/userfs
+
+  # The program runs as a real service under the hardened systemd unit, answers
+  # over HTTPS, serves files, and the sandbox that systemd sets up is really in
+  # place: no capabilities, no new privileges, a system call filter, a read-only
+  # file system outside its own folders, and no view of the home directories.
+  service:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Build
+        env:
+          CGO_ENABLED: "0"
+        run: go build -trimpath -ldflags "-s -w" -o potatod ./cmd/potatod
+      - name: Install the service
+        run: |
+          sudo install -m 0755 potatod /usr/local/bin/potatod
+          sudo useradd --system --home-dir /var/lib/potatodrive --shell /usr/sbin/nologin potatodrive
+          sudo install -d -o potatodrive -g potatodrive -m 0700 /var/lib/potatodrive
+          sudo install -d -o potatodrive -g potatodrive -m 0755 /srv/potatodrive/docs
+          echo 'hello from the disk' | sudo -u potatodrive tee /srv/potatodrive/docs/hello.txt > /dev/null
+          sudo install -m 0644 packaging/systemd/potatod.service /etc/systemd/system/potatod.service
+          cli() { sudo -u potatodrive /usr/local/bin/potatod "$@" -data /var/lib/potatodrive; }
+          printf 'correct horse battery staple\n' | cli useradd -name ci -admin
+          cli shareadd -name docs -path /srv/potatodrive/docs
+          cli grant -share docs -user ci -level write
+          sudo systemd-analyze verify /etc/systemd/system/potatod.service
+          sudo systemctl daemon-reload
+          sudo systemctl start potatod
+      - name: It answers over HTTPS
+        run: |
+          for i in $(seq 1 30); do curl -ksf https://127.0.0.1:8443/api/server > /dev/null && break; sleep 1; done
+          curl -ksf https://127.0.0.1:8443/api/server | grep -q '"certificate"'
+      - name: Sign in, read a file, upload a file
+        run: |
+          jar=$(mktemp)
+          curl -ksf -c "$jar" -H 'Content-Type: application/json' -d '{"name":"ci","password":"correct horse battery staple"}' https://127.0.0.1:8443/api/login > /dev/null
+          test "$(curl -ksf -b "$jar" https://127.0.0.1:8443/api/shares/docs/download/hello.txt)" = "hello from the disk"
+          curl -ksf -b "$jar" -X PUT -H 'Content-Type: application/octet-stream' --data-binary 'from the test' https://127.0.0.1:8443/api/shares/docs/files/up.txt > /dev/null
+          test "$(sudo cat /srv/potatodrive/docs/up.txt)" = "from the test"
+      - name: The sandbox is in place
+        run: |
+          pid=$(systemctl show -p MainPID --value potatod)
+          test "$pid" -gt 0
+          status() { sudo grep "^$1:" "/proc/$pid/status" | awk '{print $2}'; }
+          echo "CapEff $(status CapEff), NoNewPrivs $(status NoNewPrivs), Seccomp $(status Seccomp)"
+          test "$(status CapEff)" = "0000000000000000"
+          test "$(status NoNewPrivs)" = "1"
+          test "$(status Seccomp)" = "2"
+          # Seen from inside the service's mount namespace, even as root.
+          if sudo nsenter -t "$pid" -m -- sh -c 'touch /etc/potatodrive-test' 2> /dev/null; then echo "the service can write to /etc"; exit 1; fi
+          sudo nsenter -t "$pid" -m -- sh -c 'touch /srv/potatodrive/docs/.writable && rm /srv/potatodrive/docs/.writable'
+          test -z "$(sudo nsenter -t "$pid" -m -- sh -c 'ls -A /home 2> /dev/null')"
+      - name: Exposure of the unit, as systemd sees it
+        run: systemd-analyze security --no-pager potatod.service
+      - name: What the service logged
+        if: always()
+        run: sudo journalctl -u potatod --no-pager | tail -40

@@ -142,7 +142,7 @@ func (s *Server) shareForLinks(w http.ResponseWriter, r *http.Request, sess sess
 	}
 	sh, err := s.st.ShareByName(r.Context(), r.PathValue("share"))
 	if err != nil {
-		fsys.Close()
+		_ = fsys.Close()
 		s.fail(w, r, err)
 		return store.Share{}, nil, false
 	}
@@ -248,7 +248,7 @@ func (s *Server) handleLinkList(w http.ResponseWriter, r *http.Request, sess ses
 	if !ok {
 		return
 	}
-	fsys.Close()
+	_ = fsys.Close()
 	links, err := s.st.ShareLinksOf(r.Context(), sh.ID)
 	if err != nil {
 		s.fail(w, r, err)
@@ -274,7 +274,7 @@ func (s *Server) handleLinkRevoke(w http.ResponseWriter, r *http.Request, sess s
 	if !ok {
 		return
 	}
-	fsys.Close()
+	_ = fsys.Close()
 	err := s.st.RevokeShareLink(r.Context(), sh.ID, id)
 	s.record(r, sess.who, "link.revoke", sh.Name+":#"+strconv.FormatInt(id, 10), outcomeOf(err), "")
 	if err != nil {

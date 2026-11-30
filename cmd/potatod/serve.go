@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
@@ -59,6 +60,10 @@ func cmdServe(args []string) error {
 	if (certFile == "") != (keyFile == "") {
 		return errors.New("-cert and -key go together")
 	}
+	maxUpload, err := uploadLimit(maxUploadMiB)
+	if err != nil {
+		return err
+	}
 	_, port, err := net.SplitHostPort(listen)
 	if err != nil {
 		return fmt.Errorf("-listen %q: %w", listen, err)
@@ -98,7 +103,7 @@ func cmdServe(args []string) error {
 	defer stop()
 
 	cfg := httpapi.DefaultConfig
-	cfg.MaxUploadBytes = maxUploadMiB << 20
+	cfg.MaxUploadBytes = maxUpload
 	cfg.ShareRoots = shareRoots
 	cfg.DAV = webdavd.New(a.acc, a.store, a.audit, cfg.MaxUploadBytes, log)
 	cfg.UI = webui.Handler()
@@ -184,6 +189,17 @@ func cmdServe(args []string) error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	return srv.Shutdown(shutdownCtx)
+}
+
+// uploadLimit turns the -max-upload flag, in MiB, into bytes. The size must be
+// positive and must fit: a negative or wrapped-around limit would switch the
+// check off for the web and for SFTP alike.
+func uploadLimit(mib int64) (int64, error) {
+	const most = math.MaxInt64 >> 20
+	if mib < 1 || mib > most {
+		return 0, fmt.Errorf("-max-upload %d: use a size from 1 to %d MiB", mib, int64(most))
+	}
+	return mib << 20, nil
 }
 
 // originPort is the port clients use to reach the web interface: the one in

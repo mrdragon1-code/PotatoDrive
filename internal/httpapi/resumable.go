@@ -107,12 +107,12 @@ func (s *Server) handleUploadStart(w http.ResponseWriter, r *http.Request, sess 
 		s.fail(w, r, err)
 		return
 	}
-	f.Close()
+	_ = f.Close()
 	u, err := s.st.CreateUpload(r.Context(), store.Upload{
 		ID: randomHex(16), UserID: sess.who.ID, ShareID: sh.ID, Target: target, Tmp: tmp, Size: req.Size, Overwrite: req.Overwrite,
 	})
 	if err != nil {
-		fsys.Remove(tmp)
+		_ = fsys.Remove(tmp)
 		if errors.Is(err, store.ErrLimit) {
 			writeError(w, http.StatusTooManyRequests, "too_many_uploads",
 				"You have "+strconv.Itoa(store.MaxActiveUploads)+" unfinished uploads. Finish or cancel one first")
@@ -165,7 +165,7 @@ func (s *Server) handleUploadStatus(w http.ResponseWriter, r *http.Request, sess
 	if !ok {
 		return
 	}
-	fsys.Close()
+	_ = fsys.Close()
 	writeJSON(w, http.StatusOK, uploadJSON{ID: u.ID, Path: u.Target, Size: u.Size, Offset: u.Received})
 }
 
@@ -205,12 +205,12 @@ func (s *Server) handleUploadChunk(w http.ResponseWriter, r *http.Request, sess 
 	}
 	// Bytes past what was recorded come from a piece that failed half way.
 	if err := f.Truncate(u.Received); err != nil {
-		f.Close()
+		_ = f.Close()
 		s.fail(w, r, err)
 		return
 	}
 	if _, err := f.Seek(u.Received, io.SeekStart); err != nil {
-		f.Close()
+		_ = f.Close()
 		s.fail(w, r, err)
 		return
 	}
@@ -331,7 +331,7 @@ func (s *Server) dropUploads(ctx context.Context, uploads []store.Upload, roots 
 		if ok {
 			if fsys, err := vfs.Open(root); err == nil {
 				_ = fsys.Remove(u.Tmp)
-				fsys.Close()
+				_ = fsys.Close()
 			}
 		}
 		err := s.st.DeleteUpload(ctx, u.ID)

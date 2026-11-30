@@ -49,24 +49,24 @@ func openApp(dir string, passkeys *accounts.PasskeyConfig) (*app, error) {
 	}
 	key, err := secretbox.LoadOrCreateKey(filepath.Join(dir, "secret.key"))
 	if err != nil {
-		st.Close()
+		_ = st.Close()
 		return nil, err
 	}
 	box, err := secretbox.New(key)
 	if err != nil {
-		st.Close()
+		_ = st.Close()
 		return nil, err
 	}
 	hasher, err := auth.NewHasher(auth.DefaultParams, max(2, runtime.NumCPU()/2))
 	if err != nil {
-		st.Close()
+		_ = st.Close()
 		return nil, err
 	}
 	cfg := accounts.DefaultConfig
 	cfg.Passkeys = passkeys
 	acc, err := accounts.New(st, hasher, box, cfg)
 	if err != nil {
-		st.Close()
+		_ = st.Close()
 		return nil, err
 	}
 	return &app{dir: dir, store: st, acc: acc, audit: audit.New(st, key)}, nil
@@ -105,7 +105,7 @@ func cmdSSHKeyAdd(args []string) error {
 	if err := required(map[string]string{"user": user, "name": name, "key": keyFile}); err != nil {
 		return err
 	}
-	line, err := os.ReadFile(keyFile)
+	line, err := os.ReadFile(keyFile) // #nosec G304 -- the operator names this file on the command line
 	if err != nil {
 		return err
 	}

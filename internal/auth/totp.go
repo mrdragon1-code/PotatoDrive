@@ -3,7 +3,7 @@ package auth
 import (
 	"crypto/hmac"
 	"crypto/rand"
-	"crypto/sha1"
+	"crypto/sha1" // #nosec G505 -- RFC 6238 uses HMAC-SHA1, the variant every authenticator app supports; it is a keyed MAC, not a hash for passwords
 	"crypto/subtle"
 	"encoding/base32"
 	"encoding/binary"
@@ -40,7 +40,7 @@ func EncodeTOTPSecret(secret []byte) string { return secretEncoding.EncodeToStri
 // (RFC 6238 with HMAC-SHA1, the variant every authenticator app supports).
 func TOTPCode(secret []byte, step int64) string {
 	var counter [8]byte
-	binary.BigEndian.PutUint64(counter[:], uint64(step))
+	binary.BigEndian.PutUint64(counter[:], uint64(step)) // #nosec G115 -- step counts 30 second periods since 1970, which is never negative on a real clock
 	mac := hmac.New(sha1.New, secret)
 	mac.Write(counter[:])
 	sum := mac.Sum(nil)

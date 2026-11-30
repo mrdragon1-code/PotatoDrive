@@ -132,7 +132,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, sess ses
 	for i, sh := range visible {
 		cur, measured := current[sh.ID]
 		shares[i] = overviewShareJSON{ID: sh.ID, Name: sh.Name, Level: levels[sh.ID], Bytes: cur.Bytes, Files: cur.Files, Measured: measured}
-		used += uint64(cur.Bytes)
+		used += uint64(cur.Bytes) // #nosec G115 -- sizes are stored with CHECK (bytes >= 0)
 		if old, ok := weekAgo[sh.ID]; ok {
 			delta += cur.Bytes - old.Bytes
 			compared = true
