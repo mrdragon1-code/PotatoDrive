@@ -1,0 +1,396 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PotatoDrive design proposal</title>
+<script>
+  // Theme: ?theme=light|dark, then the stored choice, then the system setting.
+  (function () {
+    var t = (location.search.match(/theme=(light|dark)/) || [])[1];
+    try { t = t || localStorage.getItem("pd-theme"); } catch (e) {}
+    if (!t) t = matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+    document.documentElement.dataset.theme = t;
+  })();
+</script>
+<link rel="stylesheet" href="proposal.css">
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+    <symbol id="i-folder-plus" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 10.5v5M9.5 13h5"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V4"/><path d="M7 9l5-5 5 5"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11"/><path d="M7 11l5 5 5-5"/><path d="M4 20h16"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 11a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
+    <symbol id="i-move" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M13 6l6 6-6 6"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12"/><path d="M9 7V4h6v3"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="M10.8 12.2L20 3"/><path d="M16 7l3 3"/><path d="M14 9l2 2"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.2 8-8 9-4.8-1-8-4.5-8-9V6z"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 20v-1a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v1"/><circle cx="10" cy="8" r="3.5"/><path d="M20 20v-1a4 4 0 0 0-3-3.9"/><path d="M16 4.1a3.5 3.5 0 0 1 0 6.8"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M5 20v-1a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v1"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
+    <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+    <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12l4.5 4.5L19 7"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-log-out" viewBox="0 0 24 24"><path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4"/><path d="M15 8l4 4-4 4"/><path d="M9 12h10"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+    <symbol id="i-smartphone" viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/></symbol>
+    <symbol id="i-hard-drive" viewBox="0 0 24 24"><path d="M4 15h16v4a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/><path d="M4 15l2.6-9A1 1 0 0 1 7.6 5h8.8a1 1 0 0 1 1 .7L20 15"/><path d="M7.5 17.5h.01"/></symbol>
+  </defs>
+</svg>
+
+<div class="gallery">
+  <span class="g-title">PotatoDrive &middot; design proposal</span>
+  <nav aria-label="Screens">
+    <a href="#login" data-go="login">Sign in</a>
+    <a href="#overview" data-go="overview">Overview</a>
+    <a href="#files" data-go="files">Files</a>
+    <a href="#share" data-go="share">Share link</a>
+    <a href="#security" data-go="security">Security</a>
+    <a href="#access" data-go="access">Access</a>
+  </nav>
+  <button class="theme" id="theme" type="button">Light</button>
+</div>
+
+<div class="stage">
+
+  <!-- ============ Sign in ============ -->
+  <section class="login screen" id="login" aria-label="Sign in">
+    <div class="form-side">
+      <div class="brand"><svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="12.5" rx="9.5" ry="7" transform="rotate(-14 12 12.5)"/></svg>PotatoDrive</div>
+      <div class="center">
+        <div class="box">
+          <h1>Sign in</h1>
+          <p class="lede">to casa.example.net</p>
+          <form onsubmit="return false">
+            <div class="field">
+              <label for="name">Name</label>
+              <input class="input" id="name" autocomplete="username" value="marta">
+            </div>
+            <div class="field">
+              <label for="pw">Password</label>
+              <input class="input" id="pw" type="password" autocomplete="current-password" value="correct horse battery">
+            </div>
+            <button class="btn primary lg full" type="submit">Sign in</button>
+          </form>
+          <div class="alt">
+            <button class="btn secondary lg full" type="button"><svg class="icon"><use href="#i-key"/></svg>Sign in with a passkey</button>
+            <p class="help">Lost your password? An administrator can reset it</p>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="server">
+      <div class="server-card">
+        <span class="label">This server</span>
+        <dl class="dl">
+          <div class="r"><dt>Address</dt><dd>casa.example.net</dd></div>
+          <div class="r"><dt><i class="dot"></i>Web</dt><dd>8443<small>HTTPS with TLS 1.3</small></dd></div>
+          <div class="r"><dt><i class="dot"></i>SSH</dt><dd>2222<small>SFTP, keys only</small></dd></div>
+          <div class="r"><dt><i class="dot"></i>WebDAV</dt><dd>/dav/<small>User name and app token</small></dd></div>
+          <div class="r stack"><dt>Certificate</dt><dd><span>3F:D2:09:03:5C:3B:9F:50:26:6A:FD:07:C5:2A:ED:AF</span><span>68:42:F8:2C:A2:23:62:09:26:DD:1B:7D:0F:4A:56:2E</span><small>Self-signed. The first time, compare this with what your browser shows</small></dd></div>
+        </dl>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ App shell ============ -->
+  <div class="app">
+    <aside class="side" aria-label="Main">
+      <div class="brand"><svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="12.5" rx="9.5" ry="7" transform="rotate(-14 12 12.5)"/></svg>PotatoDrive</div>
+      <button class="search" type="button"><svg class="icon s"><use href="#i-search"/></svg><span>Search</span><kbd>/</kbd></button>
+
+      <nav class="nav" style="margin-top:24px">
+        <a href="#overview" data-nav="overview"><svg class="icon"><use href="#i-home"/></svg>Overview</a>
+      </nav>
+
+      <div class="nav-label">Shares</div>
+      <nav class="nav">
+        <a href="#files"><i class="swatch" style="background:var(--h-photos)"></i>photos<span class="size">168 GB</span></a>
+        <a href="#files"><i class="swatch" style="background:var(--h-backups)"></i>backups<span class="size">121 GB</span></a>
+        <a href="#files"><i class="swatch" style="background:var(--h-media)"></i>media<span class="size">64 GB</span></a>
+        <a href="#files"><i class="swatch" style="background:var(--h-work)"></i>work<span class="size">38 GB</span></a>
+        <a href="#files" data-nav="files"><i class="swatch" style="background:var(--h-docs)"></i>docs<span class="size">21 GB</span></a>
+      </nav>
+
+      <div class="nav-label">Account</div>
+      <nav class="nav">
+        <a href="#security" data-nav="security"><svg class="icon"><use href="#i-shield"/></svg>Security</a>
+      </nav>
+
+      <div class="nav-label">Administration</div>
+      <nav class="nav">
+        <a href="#access" data-nav="access"><svg class="icon"><use href="#i-users"/></svg>Access</a>
+      </nav>
+
+      <div class="grow"></div>
+
+      <div class="doors" aria-label="Services this server is listening on">
+        <div class="doors-label">Doors</div>
+        <div class="doorsrow"><i class="dot"></i>Web<span class="port">8443</span></div>
+        <div class="doorsrow"><i class="dot"></i>SSH<span class="port">2222</span></div>
+        <div class="doorsrow"><i class="dot"></i>WebDAV<span class="port">/dav/</span></div>
+      </div>
+      <div class="me">
+        <span class="avatar">M</span>
+        <div class="who"><b>marta</b><span>Administrator</span></div>
+        <button class="ibtn" type="button" aria-label="Sign out"><svg class="icon"><use href="#i-log-out"/></svg><span class="tip">Sign out</span></button>
+      </div>
+    </aside>
+
+    <div class="main">
+      <div class="topbar">
+        <div class="brand"><svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="12.5" rx="9.5" ry="7" transform="rotate(-14 12 12.5)"/></svg>PotatoDrive</div>
+        <button class="ibtn" type="button" aria-label="Open menu"><svg class="icon"><use href="#i-menu"/></svg></button>
+      </div>
+
+      <!-- ============ Overview ============ -->
+      <section class="screen page" id="overview" aria-label="Overview">
+        <div class="page-head"><div><h1>Overview</h1></div></div>
+        <div class="stats">
+          <div class="card stat"><div class="k">Used space</div><div class="v">412 GB<small>of 931 GB</small></div><div class="d">6.2 GB more than last week</div></div>
+          <div class="card stat"><div class="k">Shares</div><div class="v">5</div><div class="d">1 more than last month</div></div>
+          <div class="card stat"><div class="k">Signed in now</div><div class="v">3<small>people</small></div><div class="d">1 fewer than yesterday</div></div>
+        </div>
+        <div class="grid2">
+          <div class="card pad">
+            <div class="card-head"><h2>Space by share</h2><span class="meta">412 GB of 931 GB</span></div>
+            <div class="map" role="img" aria-label="Space used by each share: photos 168 GB, backups 121 GB, media 64 GB, work 38 GB, docs 21 GB">
+              <a class="block" href="#files" style="flex:168 1 0;--hue:var(--h-photos)"><b>photos</b><span>168 GB</span></a>
+              <div class="col" style="flex:244 1 0">
+                <a class="block" href="#files" style="flex:121 1 0;--hue:var(--h-backups)"><b>backups</b><span>121 GB</span></a>
+                <div style="flex:123 1 0">
+                  <a class="block" href="#files" style="flex:64 1 0;--hue:var(--h-media)"><b>media</b><span>64 GB</span></a>
+                  <div class="col" style="flex:59 1 0">
+                    <a class="block small" href="#files" style="flex:38 1 0;--hue:var(--h-work)"><b>work</b><span>38 GB</span></a>
+                    <a class="block small" href="#files" style="flex:21 1 0;--hue:var(--h-docs)"><b>docs</b><span>21 GB</span></a>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="card pad">
+            <div class="card-head"><h2>Recent activity</h2><a class="link" href="#overview">Open audit log</a></div>
+            <div class="activity">
+              <div class="act"><i class="dot"></i><div><p>marta uploaded q3-report.pdf</p><small>docs &middot; 2 min ago</small></div></div>
+              <div class="act"><i class="dot"></i><div><p>luca signed in with a passkey</p><small>from 192.168.1.24 &middot; 14 min ago</small></div></div>
+              <div class="act"><i class="dot"></i><div><p>A link to wedding-2025 was used</p><small>photos &middot; 1 hour ago</small></div></div>
+              <div class="act"><i class="dot neg"></i><div><p>guest was denied write access</p><small>docs &middot; 3 hours ago</small></div></div>
+              <div class="act"><i class="dot"></i><div><p>giulia added an SSH key</p><small>Yesterday</small></div></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ Files ============ -->
+      <section class="screen page" id="files" aria-label="Files">
+        <div class="page-head">
+          <div>
+            <div class="crumbs"><i class="swatch" style="background:var(--h-docs)"></i>docs</div>
+            <h1>reports</h1>
+          </div>
+          <div class="head-actions">
+            <button class="ibtn bordered" type="button" aria-label="New folder"><svg class="icon"><use href="#i-folder-plus"/></svg><span class="tip">New folder <kbd>N</kbd></span></button>
+            <button class="btn primary" type="button"><svg class="icon"><use href="#i-upload"/></svg>Upload</button>
+          </div>
+        </div>
+
+        <div class="toolbar">
+          <div class="selbar" role="toolbar" aria-label="2 items selected">
+            <b>2 selected</b>
+            <button class="ibtn" type="button" aria-label="Download"><svg class="icon"><use href="#i-download"/></svg><span class="tip">Download <kbd>D</kbd></span></button>
+            <button class="ibtn" type="button" aria-label="Share link"><svg class="icon"><use href="#i-link"/></svg><span class="tip">Share link <kbd>S</kbd></span></button>
+            <button class="ibtn" type="button" aria-label="Move"><svg class="icon"><use href="#i-move"/></svg><span class="tip">Move <kbd>M</kbd></span></button>
+            <button class="ibtn" type="button" aria-label="Delete"><svg class="icon"><use href="#i-trash"/></svg><span class="tip">Delete <kbd>Del</kbd></span></button>
+            <span class="sp"></span>
+            <button class="btn quiet" type="button">Clear</button>
+          </div>
+        </div>
+
+        <div class="card table" role="table" aria-label="Files in reports">
+          <div class="tr head" role="row"><span class="c1"></span><span>Name</span><span class="when">Modified</span><span style="text-align:right;padding-right:12px">Size</span><span></span></div>
+          <div class="tr row-hover" role="row"><span class="c1"><span class="check" role="checkbox" aria-checked="false" aria-label="Select archive"><svg class="icon"><use href="#i-check"/></svg></span></span><span class="name"><svg class="icon"><use href="#i-folder"/></svg><span>archive</span></span><span class="when">3 weeks ago</span><span class="sz">&mdash;</span><span class="act-c"><button class="ibtn" type="button" aria-label="More"><svg class="icon"><use href="#i-more"/></svg></button></span></div>
+          <div class="tr row-hover" role="row"><span class="c1"><span class="check" role="checkbox" aria-checked="false" aria-label="Select Q3"><svg class="icon"><use href="#i-check"/></svg></span></span><span class="name"><svg class="icon"><use href="#i-folder"/></svg><span>Q3</span></span><span class="when">2 days ago</span><span class="sz">&mdash;</span><span class="act-c"><button class="ibtn" type="button" aria-label="More"><svg class="icon"><use href="#i-more"/></svg></button></span></div>
+          <div class="tr sel" role="row" aria-selected="true"><span class="c1"><span class="check" role="checkbox" aria-checked="true" aria-label="Select q3-report.pdf"><svg class="icon"><use href="#i-check"/></svg></span></span><span class="name"><svg class="icon"><use href="#i-file"/></svg><span>q3-report.pdf</span></span><span class="when">2 min ago</span><span class="sz">2.4 MB</span><span class="act-c"><button class="ibtn" type="button" aria-label="More"><svg class="icon"><use href="#i-more"/></svg></button></span></div>
+          <div class="tr sel" role="row" aria-selected="true"><span class="c1"><span class="check" role="checkbox" aria-checked="true" aria-label="Select budget-2026.xlsx"><svg class="icon"><use href="#i-check"/></svg></span></span><span class="name"><svg class="icon"><use href="#i-file"/></svg><span>budget-2026.xlsx</span></span><span class="when">Yesterday</span><span class="sz">184 KB</span><span class="act-c"><button class="ibtn" type="button" aria-label="More"><svg class="icon"><use href="#i-more"/></svg></button></span></div>
+          <div class="tr row-hover" role="row"><span class="c1"><span class="check" role="checkbox" aria-checked="false" aria-label="Select board-deck.pptx"><svg class="icon"><use href="#i-check"/></svg></span></span><span class="name"><svg class="icon"><use href="#i-file"/></svg><span>board-deck.pptx</span></span><span class="when">Nov 24</span><span class="sz">18.3 MB</span><span class="act-c"><button class="ibtn" type="button" aria-label="More"><svg class="icon"><use href="#i-more"/></svg></button></span></div>
+          <div class="tr focus" role="row"><span class="c1"><span class="check" role="checkbox" aria-checked="false" aria-label="Select contract-signed.pdf"><svg class="icon"><use href="#i-check"/></svg></span></span><span class="name"><svg class="icon"><use href="#i-file"/></svg><span>contract-signed.pdf</span></span><span class="when">Nov 19</span><span class="sz">1.1 MB</span><span class="act-c"><button class="ibtn" type="button" aria-label="More"><svg class="icon"><use href="#i-more"/></svg></button></span></div>
+          <div class="tr row-hover" role="row"><span class="c1"><span class="check" role="checkbox" aria-checked="false" aria-label="Select logo-final.svg"><svg class="icon"><use href="#i-check"/></svg></span></span><span class="name"><svg class="icon"><use href="#i-file"/></svg><span>logo-final.svg</span></span><span class="when">Nov 2</span><span class="sz">12 KB</span><span class="act-c"><button class="ibtn" type="button" aria-label="More"><svg class="icon"><use href="#i-more"/></svg></button></span></div>
+          <div class="tr row-hover" role="row"><span class="c1"><span class="check" role="checkbox" aria-checked="false" aria-label="Select meeting-notes.md"><svg class="icon"><use href="#i-check"/></svg></span></span><span class="name"><svg class="icon"><use href="#i-file"/></svg><span>meeting-notes.md</span></span><span class="when">Oct 28</span><span class="sz">6 KB</span><span class="act-c"><button class="ibtn" type="button" aria-label="More"><svg class="icon"><use href="#i-more"/></svg></button></span></div>
+        </div>
+        <div class="foot"><span>8 items</span><span>22.0 MB</span></div>
+      </section>
+
+      <!-- ============ Security ============ -->
+      <section class="screen page" id="security" aria-label="Security">
+        <div class="page-head"><div><h1>Security</h1><p class="sub" style="margin-top:4px">How you sign in, and how programs connect on your behalf</p></div></div>
+        <div class="stack narrow">
+
+          <div class="card section">
+            <header><h2>Password</h2></header>
+            <div class="srow"><div class="t"><b>Last changed 41 days ago</b><span>Changing it signs you out everywhere else</span></div><div class="r"><button class="btn secondary" type="button">Change password</button></div></div>
+          </div>
+
+          <div class="card section">
+            <header><h2>Passkeys</h2><p>Sign in with your fingerprint, face or device PIN. A passkey replaces the password and the code</p></header>
+            <div class="rows">
+              <div class="srow"><div class="t"><b>MacBook Touch ID</b><span>Added Oct 12 &middot; used today</span></div><div class="r"><span class="chip">Synced</span><button class="ibtn" type="button" aria-label="Delete MacBook Touch ID"><svg class="icon"><use href="#i-trash"/></svg></button></div></div>
+              <div class="srow"><div class="t"><b>Work laptop</b><span>Added Nov 3 &middot; used 4 days ago</span></div><div class="r"><span class="chip">This device only</span><button class="ibtn" type="button" aria-label="Delete Work laptop"><svg class="icon"><use href="#i-trash"/></svg></button></div></div>
+              <div class="srow"><div class="t"><span>Adding one asks for your password</span></div><div class="r"><button class="btn secondary" type="button"><svg class="icon"><use href="#i-plus"/></svg>Add passkey</button></div></div>
+            </div>
+          </div>
+
+          <div class="card section">
+            <header><h2>Authenticator app</h2></header>
+            <div class="rows">
+              <div class="srow"><div class="t"><b>On</b><span>8 of 10 recovery codes left</span></div><div class="r"><button class="btn quiet danger" type="button">Turn off</button></div></div>
+            </div>
+          </div>
+
+          <div class="card section">
+            <header><h2>SSH keys</h2><p>For SFTP. Only keys are accepted, never a password</p></header>
+            <div class="rows">
+              <div class="srow"><div class="t"><b>laptop</b><span class="fp">SHA256:O55UJZbX+4Lrgo6ImLufp511d0Av8lhtGQiUH36bpWc</span></div><div class="r"><span class="muted" style="font-size:13px">used today</span><button class="ibtn" type="button" aria-label="Delete laptop"><svg class="icon"><use href="#i-trash"/></svg></button></div></div>
+              <div class="srow"><div class="t"><b>homelab</b><span class="fp">SHA256:tUmhHtiLDvsI5fvtsYMTREOguO/45kCI9zUffrqVEoo</span></div><div class="r"><span class="muted" style="font-size:13px">never used</span><button class="ibtn" type="button" aria-label="Delete homelab"><svg class="icon"><use href="#i-trash"/></svg></button></div></div>
+              <div class="srow"><div class="t"><span>Paste a public key such as id_ed25519.pub</span></div><div class="r"><button class="btn secondary" type="button"><svg class="icon"><use href="#i-plus"/></svg>Add key</button></div></div>
+            </div>
+          </div>
+
+          <div class="card section">
+            <header><h2>Connect a drive</h2><p>Mount your shares as a folder on your computer. Use your user name, and an app token as the password</p></header>
+            <div class="tabs" role="tablist">
+              <button class="tab" role="tab" aria-selected="true" data-pane="win">Windows</button>
+              <button class="tab" role="tab" aria-selected="false" data-pane="lin">Linux</button>
+              <button class="tab" role="tab" aria-selected="false" data-pane="sftp">SFTP</button>
+            </div>
+            <div class="codepane" data-id="win" data-on="true"><div class="code">net use P: https://casa.example.net:8443/dav/ /user:marta *<button class="ibtn" type="button" aria-label="Copy"><svg class="icon"><use href="#i-copy"/></svg></button></div></div>
+            <div class="codepane" data-id="lin"><div class="code">sudo mount -t davfs https://casa.example.net:8443/dav/ /mnt/potato<button class="ibtn" type="button" aria-label="Copy"><svg class="icon"><use href="#i-copy"/></svg></button></div></div>
+            <div class="codepane" data-id="sftp"><div class="code">sftp -P 2222 marta@casa.example.net<button class="ibtn" type="button" aria-label="Copy"><svg class="icon"><use href="#i-copy"/></svg></button></div></div>
+            <p class="note">With a self-signed certificate, your computer must trust it first. Windows needs the WebClient service running</p>
+            <div class="rows">
+              <div class="srow"><div class="t"><b>Explorer drive</b><span>App token &middot; created Nov 3 &middot; used today</span></div><div class="r"><button class="btn quiet danger" type="button">Revoke</button></div></div>
+              <div class="srow"><div class="t"><span>A token works for one program and can be revoked on its own</span></div><div class="r"><button class="btn secondary" type="button"><svg class="icon"><use href="#i-plus"/></svg>Create token</button></div></div>
+            </div>
+          </div>
+
+        </div>
+      </section>
+
+      <!-- ============ Access ============ -->
+      <section class="screen page" id="access" aria-label="Access">
+        <div class="page-head">
+          <div><h1>Access</h1><p class="sub" style="margin-top:4px">Who can see and change each share</p></div>
+          <div class="head-actions"><button class="btn secondary" type="button"><svg class="icon"><use href="#i-plus"/></svg>Add share</button></div>
+        </div>
+        <div class="split">
+          <div class="card share-list" role="listbox" aria-label="Shares">
+            <a class="share-item" href="#access" aria-current="true"><i class="swatch" style="background:var(--h-photos)"></i><span class="sn"><b>photos</b><span>/srv/media/photos</span></span><span class="size">168 GB</span></a>
+            <a class="share-item" href="#access"><i class="swatch" style="background:var(--h-backups)"></i><span class="sn"><b>backups</b><span>/srv/backups</span></span><span class="size">121 GB</span></a>
+            <a class="share-item" href="#access"><i class="swatch" style="background:var(--h-media)"></i><span class="sn"><b>media</b><span>/srv/media/films</span></span><span class="size">64 GB</span></a>
+            <a class="share-item" href="#access"><i class="swatch" style="background:var(--h-work)"></i><span class="sn"><b>work</b><span>/home/marta/work</span></span><span class="size">38 GB</span></a>
+            <a class="share-item" href="#access"><i class="swatch" style="background:var(--h-docs)"></i><span class="sn"><b>docs</b><span>/srv/docs</span></span><span class="size">21 GB</span></a>
+          </div>
+          <div class="card">
+            <div class="detail-head">
+              <div><h2><i class="swatch" style="background:var(--h-photos);width:12px;height:12px"></i>photos</h2><div class="path">/srv/media/photos</div><p class="sub" style="font-size:13px;margin-top:8px">168 GB &middot; 3 active share links</p></div>
+              <button class="btn secondary" type="button">Open files</button>
+            </div>
+            <div class="rule"><div class="who"><svg class="icon"><use href="#i-users"/></svg><div><b>family</b> <span>group</span></div></div><button class="level" type="button">Read<svg class="icon"><use href="#i-chevron-down"/></svg></button><button class="ibtn" type="button" aria-label="Remove family"><svg class="icon"><use href="#i-x"/></svg></button></div>
+            <div class="rule"><div class="who"><svg class="icon"><use href="#i-user"/></svg><div><b>marta</b></div></div><button class="level" type="button">Admin<svg class="icon"><use href="#i-chevron-down"/></svg></button><button class="ibtn" type="button" aria-label="Remove marta"><svg class="icon"><use href="#i-x"/></svg></button></div>
+            <div class="rule"><div class="who"><svg class="icon"><use href="#i-user"/></svg><div><b>luca</b></div></div><button class="level" type="button">Write<svg class="icon"><use href="#i-chevron-down"/></svg></button><button class="ibtn" type="button" aria-label="Remove luca"><svg class="icon"><use href="#i-x"/></svg></button></div>
+            <div class="rule"><div class="who"><svg class="icon"><use href="#i-user"/></svg><div><b>guest</b></div></div><button class="level deny" type="button">Deny write<svg class="icon"><use href="#i-chevron-down"/></svg></button><button class="ibtn" type="button" aria-label="Remove guest"><svg class="icon"><use href="#i-x"/></svg></button></div>
+            <div class="rule-foot"><button class="btn secondary" type="button"><svg class="icon"><use href="#i-plus"/></svg>Add person or group</button><p>A deny always wins over an allow</p></div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- ============ Upload progress (resumable) ============ -->
+  <aside class="upload" aria-label="Uploads">
+    <div class="top"><svg class="icon"><use href="#i-upload"/></svg><b>backup-nov.tar.zst</b><button class="ibtn" type="button" aria-label="Cancel upload" style="width:32px;height:32px"><svg class="icon"><use href="#i-x"/></svg></button></div>
+    <div class="bar" role="progressbar" aria-valuenow="63" aria-valuemin="0" aria-valuemax="100"><i style="width:63%"></i></div>
+    <div class="meta"><span class="m">4.1 of 6.5 GB</span><span>Picks up where it stopped if interrupted</span></div>
+  </aside>
+
+  <!-- ============ Share link (slide-over) ============ -->
+  <div class="scrim"></div>
+  <aside class="sheet" role="dialog" aria-label="Share link" aria-modal="true">
+    <header>
+      <div><h2>Share link</h2><div class="path">docs / reports / q3-report.pdf</div></div>
+      <button class="ibtn" type="button" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg><span class="tip">Close <kbd>Esc</kbd></span></button>
+    </header>
+    <div class="body">
+      <div class="field">
+        <span class="label">Type</span>
+        <div class="seg" role="group" aria-label="Link type"><button type="button" aria-pressed="true">Download</button><button type="button" aria-pressed="false" disabled title="Upload links point to a folder">Upload</button></div>
+        <span class="hint">Upload links point to a folder</span>
+      </div>
+      <div class="inline">
+        <div class="t"><b>Password</b><span>People need it to open the link</span></div>
+        <button class="switch" type="button" role="switch" aria-checked="true" aria-label="Password"></button>
+      </div>
+      <div class="field"><label for="lp">Link password</label><input class="input" id="lp" type="password" value="a link passphrase"><span class="hint">At least 12 characters</span></div>
+      <div class="pair">
+        <div class="field"><label for="exp">Expires</label><select class="input" id="exp"><option>In 7 days</option><option>In 1 day</option><option>In 30 days</option><option>Never</option></select></div>
+        <div class="field"><label for="lim">Download limit</label><input class="input num" id="lim" inputmode="numeric" value="5"><span class="hint">Leave empty for no limit</span></div>
+      </div>
+      <div class="field">
+        <span class="label">Existing links</span>
+        <div class="links">
+          <div class="linkrow"><div><b>Download &middot; password</b><span>Expires in 6 days &middot; 2 of 5 downloads</span></div><button class="btn quiet danger" type="button">Revoke</button></div>
+        </div>
+      </div>
+    </div>
+    <footer><button class="btn secondary" type="button">Cancel</button><button class="btn primary" type="button">Create link</button></footer>
+  </aside>
+</div>
+
+<script>
+  (function () {
+    var screens = ["login", "overview", "files", "share", "security", "access"];
+    function show() {
+      var h = (location.hash || "").slice(1);
+      if (screens.indexOf(h) < 0) h = "overview";
+      document.body.dataset.screen = h;
+      document.querySelectorAll("[data-go]").forEach(function (a) {
+        a.toggleAttribute("aria-current", a.dataset.go === h);
+        if (a.dataset.go === h) a.setAttribute("aria-current", "page");
+      });
+      var nav = h === "share" ? "files" : h;
+      document.querySelectorAll("[data-nav]").forEach(function (a) {
+        if (a.dataset.nav === nav) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+      });
+    }
+    window.addEventListener("hashchange", show);
+    show();
+
+    var btn = document.getElementById("theme");
+    function label() { btn.textContent = document.documentElement.dataset.theme === "dark" ? "Light" : "Dark"; }
+    label();
+    btn.addEventListener("click", function () {
+      var t = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+      document.documentElement.dataset.theme = t;
+      try { localStorage.setItem("pd-theme", t); } catch (e) {}
+      label();
+    });
+
+    document.querySelectorAll(".tab").forEach(function (tab) {
+      tab.addEventListener("click", function () {
+        document.querySelectorAll(".tab").forEach(function (t) { t.setAttribute("aria-selected", String(t === tab)); });
+        document.querySelectorAll(".codepane").forEach(function (p) { p.dataset.on = String(p.dataset.id === tab.dataset.pane); });
+      });
+    });
+  })();
+</script>
+</body>
+</html>
