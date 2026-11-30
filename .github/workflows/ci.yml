@@ -25,6 +25,35 @@ jobs:
       - name: Test
         run: go test -race ./...
 
+  # The interface is type-checked, built within its size budget, and driven in
+  # a real browser against a real server (tests, accessibility in both themes,
+  # and a phone-sized screen).
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install
+        run: npm ci
+      - name: Type-check
+        run: npm run check
+      - name: Build within budget
+        run: npm run build
+      - name: Install the browser
+        run: npx playwright install --with-deps chromium
+      - name: Browser tests
+        run: npx playwright test
+
   build:
     runs-on: ubuntu-latest
     strategy:
@@ -35,6 +64,14 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build the interface that goes into the program
+        run: npm ci && npm run build
+        working-directory: web
       - name: Build
         env:
           GOOS: ${{ matrix.goos }}

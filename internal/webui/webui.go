@@ -52,13 +52,16 @@ var contentTypes = map[string]string{
 	".woff2":       "font/woff2",
 }
 
-// New returns a handler for the interface held in root. Files are read once.
-// A path that is not a file and has no extension is a screen of the single
-// page application, so it gets index.html and the page picks the screen.
+// New returns a handler for the interface held in root. Files are read once;
+// one that cannot be read is left out, and asking for it gets a 404. Hidden
+// files (names starting with a dot, such as the .gitkeep that keeps the folder
+// in a checkout) are never served. A path that is not a file and has no
+// extension is a screen of the single page application, so it gets index.html
+// and the page picks the screen.
 func New(root fs.FS) http.Handler {
 	assets := map[string]asset{}
 	_ = fs.WalkDir(root, ".", func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || d.Name() == ".gitkeep" {
+		if err != nil || d.IsDir() || strings.HasPrefix(d.Name(), ".") {
 			return nil
 		}
 		data, err := fs.ReadFile(root, p)

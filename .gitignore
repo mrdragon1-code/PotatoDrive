@@ -5,6 +5,11 @@
 *.out
 /web/node_modules/
 /web/dist/
+/web/e2e/results/
+/web/e2e/shots/
+/web/e2e/.data/
+/web/test-results/
+/web/playwright-report/
 /internal/webui/dist/*
 !/internal/webui/dist/.gitkeep
 /desktop/src-tauri/target/

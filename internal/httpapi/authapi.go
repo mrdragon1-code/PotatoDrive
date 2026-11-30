@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"potatodrive/internal/accounts"
+	"potatodrive/internal/store"
 )
 
 // sessionCookie is the cookie that carries the session token. The __Host-
@@ -129,6 +130,27 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request, se
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// handleTOTPStatus says whether the user's authenticator app is on, and how
+// many recovery codes are left. An app that was started but not confirmed is
+// not on: it does not ask for a code at sign-in.
+func (s *Server) handleTOTPStatus(w http.ResponseWriter, r *http.Request, sess session) {
+	t, err := s.st.TOTPOf(r.Context(), sess.who.ID)
+	if errors.Is(err, store.ErrNotFound) || (err == nil && !t.Confirmed) {
+		writeJSON(w, http.StatusOK, map[string]any{"enabled": false, "recoveryCodesLeft": 0})
+		return
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	codes, err := s.st.UnusedRecoveryCodes(r.Context(), sess.who.ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"enabled": true, "recoveryCodesLeft": len(codes)})
 }
 
 func (s *Server) handleTOTPBegin(w http.ResponseWriter, r *http.Request, sess session) {

@@ -10,14 +10,20 @@ import (
 
 // Of returns the volume that holds path.
 func Of(path string) (Volume, error) {
-	var st unix.Statfs_t
-	if err := unix.Statfs(path, &st); err != nil {
+	var fsStat unix.Statfs_t
+	if err := unix.Statfs(path, &fsStat); err != nil {
 		return Volume{}, err
 	}
-	bsize := uint64(st.Bsize)
+	var st unix.Stat_t
+	if err := unix.Stat(path, &st); err != nil {
+		return Volume{}, err
+	}
+	bsize := uint64(fsStat.Bsize)
 	return Volume{
-		ID:    fmt.Sprintf("%x-%x", uint32(st.Fsid.Val[0]), uint32(st.Fsid.Val[1])),
-		Total: st.Blocks * bsize,
-		Free:  st.Bavail * bsize,
+		// f_fsid is zero or shared on some file systems (FUSE, NFS, overlay),
+		// so the device number is part of the identity too.
+		ID:    fmt.Sprintf("%x-%x-%x", uint32(fsStat.Fsid.Val[0]), uint32(fsStat.Fsid.Val[1]), uint64(st.Dev)),
+		Total: fsStat.Blocks * bsize,
+		Free:  fsStat.Bavail * bsize,
 	}, nil
 }

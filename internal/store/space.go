@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"math"
 	"strings"
 	"time"
 )
@@ -31,23 +32,29 @@ type Space struct {
 	Files int64
 }
 
-// SpaceAtOrBefore returns, for each of the given shares that has history, the
-// size recorded on the latest day up to and including the UTC day of t.
-func (s *Store) SpaceAtOrBefore(ctx context.Context, t time.Time, shareIDs []int64) (map[int64]Space, error) {
+// SpaceBetween returns, for each of the given shares that has history, the
+// size recorded on the latest UTC day from since up to and including until.
+// A zero since means no lower limit. Callers pass at most a few hundred ids:
+// SQLite allows 32766 values in one statement.
+func (s *Store) SpaceBetween(ctx context.Context, since, until time.Time, shareIDs []int64) (map[int64]Space, error) {
 	out := make(map[int64]Space, len(shareIDs))
 	if len(shareIDs) == 0 {
 		return out, nil
 	}
+	from := int64(math.MinInt64)
+	if !since.IsZero() {
+		from = Day(since).Unix()
+	}
 	marks := strings.TrimSuffix(strings.Repeat("?,", len(shareIDs)), ",")
-	args := make([]any, 0, len(shareIDs)+1)
+	args := make([]any, 0, len(shareIDs)+2)
 	for _, id := range shareIDs {
 		args = append(args, id)
 	}
-	args = append(args, Day(t).Unix())
+	args = append(args, Day(until).Unix(), from)
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT h.share_id, h.bytes, h.files FROM space_history h
 		  WHERE h.share_id IN (`+marks+`)
-		    AND h.day = (SELECT MAX(day) FROM space_history WHERE share_id = h.share_id AND day <= ?)`, args...)
+		    AND h.day = (SELECT MAX(day) FROM space_history WHERE share_id = h.share_id AND day <= ? AND day >= ?)`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -63,12 +70,24 @@ func (s *Store) SpaceAtOrBefore(ctx context.Context, t time.Time, shareIDs []int
 	return out, rows.Err()
 }
 
-// CountSignedIn returns how many different people have a session that is
-// valid at now. Someone signed in on two devices counts once.
-func (s *Store) CountSignedIn(ctx context.Context, now time.Time) (int, error) {
+// PruneSpace deletes the history of days before the UTC day of t, and returns
+// how many rows went.
+func (s *Store) PruneSpace(ctx context.Context, before time.Time) (int64, error) {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM space_history WHERE day < ?`, Day(before).Unix())
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
+// CountSignedIn returns how many different people have a session that is still
+// usable at now: not past its lifetime and not idle for longer than idle, the
+// two ways a session ends. Someone signed in on two devices counts once.
+func (s *Store) CountSignedIn(ctx context.Context, now time.Time, idle time.Duration) (int, error) {
 	var n int
 	err := s.db.QueryRowContext(ctx,
-		`SELECT COUNT(DISTINCT user_id) FROM sessions WHERE expires_at > ?`, now.Unix()).Scan(&n)
+		`SELECT COUNT(DISTINCT user_id) FROM sessions WHERE expires_at > ? AND last_seen >= ?`,
+		now.Unix(), now.Add(-idle).Unix()).Scan(&n)
 	return n, err
 }
 

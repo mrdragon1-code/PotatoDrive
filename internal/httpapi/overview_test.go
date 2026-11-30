@@ -22,7 +22,7 @@ func decode(t *testing.T, body []byte) map[string]any {
 
 func TestServerInfoNeedsNoSignIn(t *testing.T) {
 	e := newEnv(t, func(c *Config) {
-		c.Info = ServerInfo{Name: "casa.example.net", Version: "1.2.3", WebPort: "8443", SFTPPort: "2222",
+		c.Info = ServerInfo{Name: "casa.example.net", WebPort: "8443", SFTPPort: "2222",
 			Fingerprint: "AA:BB", SelfSigned: true, Passkeys: true}
 		c.DAV = http.NotFoundHandler()
 	})
@@ -31,8 +31,11 @@ func TestServerInfoNeedsNoSignIn(t *testing.T) {
 		t.Fatalf("%d %s", resp.StatusCode, body)
 	}
 	m := decode(t, body)
-	if m["name"] != "casa.example.net" || m["version"] != "1.2.3" || m["passkeys"] != true {
+	if m["name"] != "casa.example.net" || m["passkeys"] != true {
 		t.Errorf("identity: %v", m)
+	}
+	if _, ok := m["version"]; ok {
+		t.Errorf("the public answer names the program's version, which helps fingerprinting: %v", m)
 	}
 	if sftp := m["sftp"].(map[string]any); sftp["on"] != true || sftp["port"] != "2222" {
 		t.Errorf("sftp: %v", sftp)
@@ -128,6 +131,23 @@ func TestOverviewWithoutHistoryHasNoDelta(t *testing.T) {
 	m := decode(t, body)
 	if _, ok := m["usedDeltaWeek"]; ok {
 		t.Errorf("a change was reported with only one day of data: %v", m["usedDeltaWeek"])
+	}
+}
+
+func TestOverviewDoesNotCompareWithADataPointThatIsTooOld(t *testing.T) {
+	e := newEnv(t, nil)
+	id := docsID(t, e)
+	now := time.Now()
+	// The scanner was off for a month: "since last week" would be a lie.
+	e.st.RecordSpace(context.Background(), now.AddDate(0, 0, -30), id, 10, 1)
+	e.st.RecordSpace(context.Background(), now, id, 500, 2)
+	_, body := e.client().login("alice").do("GET", "/api/overview", nil, nil)
+	m := decode(t, body)
+	if _, ok := m["usedDeltaWeek"]; ok {
+		t.Errorf("a month-old record was taken for last week's: %v", m["usedDeltaWeek"])
+	}
+	if m["usedBytes"] != float64(500) {
+		t.Errorf("usedBytes = %v, want the latest record", m["usedBytes"])
 	}
 }
 

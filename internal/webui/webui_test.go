@@ -96,14 +96,42 @@ func TestConditionalRequests(t *testing.T) {
 
 func TestTraversalFindsNothing(t *testing.T) {
 	h := site()
-	for _, p := range []string{"/../index.html", "/assets/../../index.html", "/%2e%2e/%2e%2e/etc/passwd", "/assets/..%2f..%2fx.js"} {
-		w := get(h, "GET", p)
-		if w.Code != 200 && w.Code != 404 {
-			t.Errorf("%s: %d", p, w.Code)
+	index := "<!doctype html><title>PD</title>"
+	// Each path is cleaned to something inside the site before it is looked
+	// up: a screen gets the index, a missing file gets a 404, and nothing ever
+	// reaches outside the map of embedded files.
+	for _, c := range []struct {
+		path string
+		code int
+		body string
+	}{
+		{"/../index.html", 200, index},
+		{"/assets/../../index.html", 200, index},
+		{"/%2e%2e/%2e%2e/etc/passwd", 200, index},
+		{"/assets/..%2f..%2fx.js", 404, ""},
+		{"/..%5c..%5cwindows%5cwin.ini", 404, ""}, // it has an extension, so it is a file that is not there
+	} {
+		w := get(h, "GET", c.path)
+		if w.Code != c.code || (c.code == 200 && w.Body.String() != c.body) {
+			t.Errorf("%s: %d %q, want %d", c.path, w.Code, w.Body.String(), c.code)
 		}
-		if w.Code == 200 && w.Body.String() != "<!doctype html><title>PD</title>" {
-			t.Errorf("%s returned %q", p, w.Body.String())
+	}
+}
+
+func TestHiddenFilesAreNeverServed(t *testing.T) {
+	h := New(fstest.MapFS{
+		"index.html":      {Data: []byte("<title>PD</title>")},
+		".DS_Store":       {Data: []byte("junk")},
+		"assets/.env":     {Data: []byte("SECRET=1")},
+		"assets/app-1.js": {Data: []byte("1")},
+	})
+	for _, p := range []string{"/.DS_Store", "/assets/.env"} {
+		if w := get(h, "GET", p); w.Code != 404 {
+			t.Errorf("%s: %d, want 404", p, w.Code)
 		}
+	}
+	if w := get(h, "GET", "/assets/app-1.js"); w.Code != 200 {
+		t.Errorf("a normal asset: %d", w.Code)
 	}
 }
 

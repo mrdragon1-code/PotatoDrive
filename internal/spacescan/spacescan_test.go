@@ -2,11 +2,14 @@ package spacescan
 
 import (
 	"context"
+	"errors"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"potatodrive/internal/store"
@@ -84,7 +87,7 @@ func TestScanAllRecordsEachShareAndSurvivesABrokenOne(t *testing.T) {
 	s.clock = func() time.Time { return now }
 	s.ScanAll(ctx)
 
-	got, err := st.SpaceAtOrBefore(ctx, now, []int64{a.ID, b.ID})
+	got, err := st.SpaceBetween(ctx, time.Time{}, now, []int64{a.ID, b.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,6 +96,39 @@ func TestScanAllRecordsEachShareAndSurvivesABrokenOne(t *testing.T) {
 	}
 	if _, ok := got[a.ID]; ok {
 		t.Error("a share whose folder is gone was recorded")
+	}
+}
+
+// failing is a folder tree in which one folder cannot be read.
+type failing struct {
+	dirReader
+	at string
+}
+
+func (f failing) ReadDir(name string) ([]fs.DirEntry, error) {
+	if name == f.at {
+		return nil, errors.New("the disk went away")
+	}
+	return f.dirReader.ReadDir(name)
+}
+
+func TestMeasureFailsWhenTheTopFolderCannotBeRead(t *testing.T) {
+	tree := failing{fstest.MapFS{"a.txt": {Data: make([]byte, 100)}}, "."}
+	if bytes, files, err := measure(context.Background(), tree); err == nil {
+		t.Fatalf("measure = %d bytes, %d files, nil; an unreadable share must not look empty", bytes, files)
+	}
+}
+
+func TestMeasureSkipsAFolderItCannotReadAndCountsTheRest(t *testing.T) {
+	tree := failing{fstest.MapFS{
+		"a.txt":   {Data: make([]byte, 100)},
+		"sub/b":   {Data: make([]byte, 50)},
+		"bad/c":   {Data: make([]byte, 7)},
+		"bad/d/e": {Data: make([]byte, 9)},
+	}, "bad"}
+	bytes, files, err := measure(context.Background(), tree)
+	if err != nil || bytes != 150 || files != 2 {
+		t.Fatalf("measure = %d bytes, %d files, %v; want 150, 2, nil", bytes, files, err)
 	}
 }
 

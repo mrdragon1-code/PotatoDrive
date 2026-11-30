@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"cmp"
 	"net/http"
 	"slices"
 	"time"
@@ -13,8 +14,7 @@ import (
 // what is listening and compare the certificate the first time they connect.
 type ServerInfo struct {
 	// Name is the host name clients use.
-	Name    string
-	Version string
+	Name string
 	// WebPort and SFTPPort are the ports clients connect to. An empty SFTPPort
 	// means SFTP is off.
 	WebPort  string
@@ -27,13 +27,14 @@ type ServerInfo struct {
 	Passkeys bool
 }
 
-// handleServer describes the server to someone who has not signed in. It
-// holds nothing a TLS handshake does not already reveal.
+// handleServer describes the server to someone who has not signed in: which
+// services answer, and the certificate. Anyone who can reach this machine can
+// find the ports and the certificate without asking; the version of the
+// program is deliberately not part of it.
 func (s *Server) handleServer(w http.ResponseWriter, r *http.Request) {
 	i := s.cfg.Info
 	writeJSON(w, http.StatusOK, map[string]any{
 		"name":     i.Name,
-		"version":  i.Version,
 		"web":      map[string]any{"on": true, "port": i.WebPort},
 		"sftp":     map[string]any{"on": i.SFTPPort != "", "port": i.SFTPPort},
 		"webdav":   map[string]any{"on": s.cfg.DAV != nil, "path": "/dav/"},
@@ -98,18 +99,20 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, sess ses
 			visible = append(visible, a.Share)
 		}
 	}
-	slices.SortFunc(visible, func(a, b store.Share) int { return int(a.ID - b.ID) })
+	slices.SortFunc(visible, func(a, b store.Share) int { return cmp.Compare(a.ID, b.ID) })
 	ids := make([]int64, len(visible))
 	for i, sh := range visible {
 		ids[i] = sh.ID
 	}
 
-	current, err := s.st.SpaceAtOrBefore(ctx, now, ids)
+	// The latest size there is, and the one from about a week ago: the newest
+	// record from the week before last up to a week back.
+	current, err := s.st.SpaceBetween(ctx, time.Time{}, now, ids)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	weekAgo, err := s.st.SpaceAtOrBefore(ctx, now.AddDate(0, 0, -weekDays), ids)
+	weekAgo, err := s.st.SpaceBetween(ctx, now.AddDate(0, 0, -2*weekDays), now.AddDate(0, 0, -weekDays), ids)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -125,6 +128,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, sess ses
 	var delta int64
 	compared := false
 	seenVolumes := map[string]bool{}
+	tried := map[string]bool{}
 	for i, sh := range visible {
 		cur, measured := current[sh.ID]
 		shares[i] = overviewShareJSON{ID: sh.ID, Name: sh.Name, Level: levels[sh.ID], Bytes: cur.Bytes, Files: cur.Files, Measured: measured}
@@ -133,7 +137,17 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, sess ses
 			delta += cur.Bytes - old.Bytes
 			compared = true
 		}
-		if v, err := diskinfo.Of(sh.Root); err == nil && !seenVolumes[v.ID] {
+		if tried[sh.Root] {
+			continue // two shares in one folder: its disk was already asked about
+		}
+		tried[sh.Root] = true
+		v, err := diskinfo.Of(sh.Root)
+		if err != nil {
+			// The share still shows; only the room on its disk is unknown.
+			s.log.Debug("could not read the disk of a share", "share", sh.Name, "err", err)
+			continue
+		}
+		if !seenVolumes[v.ID] {
 			seenVolumes[v.ID] = true
 			capacity += v.Total
 			free += v.Free
@@ -154,7 +168,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, sess ses
 	var rows []store.AuditRow
 	if sess.who.IsAdmin {
 		var n int
-		if n, err = s.st.CountSignedIn(ctx, now); err != nil {
+		if n, err = s.acc.SignedIn(ctx); err != nil {
 			s.fail(w, r, err)
 			return
 		}

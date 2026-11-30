@@ -116,6 +116,7 @@ func (s *Server) Handler() http.Handler {
 	short("GET /api/me", s.authed(s.handleMe))
 	short("GET /api/overview", s.authed(s.handleOverview))
 	short("POST /api/me/password", s.authed(s.handleChangePassword))
+	short("GET /api/me/totp", s.authed(s.handleTOTPStatus))
 	short("POST /api/me/totp/begin", s.authed(s.handleTOTPBegin))
 	short("POST /api/me/totp/confirm", s.authed(s.handleTOTPConfirm))
 	short("POST /api/me/totp/disable", s.authed(s.handleTOTPDisable))

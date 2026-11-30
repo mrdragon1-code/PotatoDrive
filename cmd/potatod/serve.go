@@ -105,7 +105,7 @@ func cmdServe(args []string) error {
 	scanner := spacescan.New(a.store, 6*time.Hour, log)
 	cfg.ShareCreated = scanner.Kick
 	cfg.Info = httpapi.ServerInfo{
-		Name: domain, Version: version, WebPort: originPort(origin),
+		Name: domain, WebPort: originPort(origin),
 		Fingerprint: tlscert.Fingerprint(cert), SelfSigned: certFile == "", Passkeys: passkeys != nil,
 	}
 	if sftpListen != "" {
@@ -116,7 +116,20 @@ func cmdServe(args []string) error {
 		cfg.Info.SFTPPort = p
 	}
 	api := httpapi.New(a.acc, a.store, a.audit, cfg, log)
-	go scanner.Run(ctx)
+	// The scan must end before the database closes, so leaving waits for it.
+	scanDone := make(chan struct{})
+	go func() {
+		scanner.Run(ctx)
+		close(scanDone)
+	}()
+	defer func() {
+		stop()
+		select {
+		case <-scanDone:
+		case <-time.After(5 * time.Second):
+			log.Warn("a measurement of the shares was still running at shutdown")
+		}
+	}()
 
 	sftpFingerprint := "off"
 	if sftpListen != "" {
@@ -194,8 +207,8 @@ func loadCertificate(dir, certFile, keyFile, domain string) (tls.Certificate, er
 	return tlscert.LoadOrCreate(filepath.Join(dir, "tls"), hosts)
 }
 
-// housekeeping deletes expired sessions, abandoned resumable uploads and
-// expired link unlocks once an hour.
+// housekeeping deletes expired sessions, abandoned resumable uploads, expired
+// link unlocks and share sizes older than about a year, once an hour.
 func housekeeping(ctx context.Context, a *app, api *httpapi.Server, log *slog.Logger) {
 	t := time.NewTicker(time.Hour)
 	defer t.Stop()
@@ -209,6 +222,9 @@ func housekeeping(ctx context.Context, a *app, api *httpapi.Server, log *slog.Lo
 			}
 			if err := api.SweepUploads(ctx, now); err != nil && ctx.Err() == nil {
 				log.Warn("could not clean up abandoned uploads", "err", err)
+			}
+			if _, err := a.store.PruneSpace(ctx, now.AddDate(0, 0, -400)); err != nil && ctx.Err() == nil {
+				log.Warn("could not prune old share sizes", "err", err)
 			}
 			api.SweepGrants(now)
 		}

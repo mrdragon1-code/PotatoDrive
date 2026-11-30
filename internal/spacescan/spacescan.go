@@ -4,6 +4,7 @@ package spacescan
 
 import (
 	"context"
+	"io/fs"
 	"log/slog"
 	"path"
 	"time"
@@ -15,13 +16,24 @@ import (
 
 // Measure walks the folder root and adds up the size of what users can see in
 // it. Links are not followed and temporary upload files are not counted, the
-// same rules the file API applies. It stops early with ctx.Err() if ctx ends.
+// same rules the file API applies. It stops early with ctx.Err() if ctx ends,
+// and fails if the top folder cannot be read, so a disk that went away is not
+// recorded as an empty share.
 func Measure(ctx context.Context, root string) (bytes, files int64, err error) {
 	fsys, err := vfs.Open(root)
 	if err != nil {
 		return 0, 0, err
 	}
 	defer fsys.Close()
+	return measure(ctx, fsys)
+}
+
+// dirReader is what measure needs of a folder tree.
+type dirReader interface {
+	ReadDir(name string) ([]fs.DirEntry, error)
+}
+
+func measure(ctx context.Context, fsys dirReader) (bytes, files int64, err error) {
 	dirs := []string{"."}
 	for len(dirs) > 0 {
 		if err := ctx.Err(); err != nil {
@@ -31,6 +43,9 @@ func Measure(ctx context.Context, root string) (bytes, files int64, err error) {
 		dirs = dirs[:len(dirs)-1]
 		entries, err := fsys.ReadDir(dir)
 		if err != nil {
+			if dir == "." {
+				return 0, 0, err
+			}
 			// A folder that vanished or cannot be read counts as empty; it
 			// must not stop the measurement of the rest.
 			continue

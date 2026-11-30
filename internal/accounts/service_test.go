@@ -396,6 +396,43 @@ func TestTOTPSecretIsSealedAndBoundToItsUser(t *testing.T) {
 	}
 }
 
+func TestSignedInAgreesWithAuthenticate(t *testing.T) {
+	f := newFixture(t, func(c *Config) {
+		c.SessionTTL = 3 * time.Hour
+		c.IdleTTL = time.Hour
+	})
+	f.user(t, "alice")
+	f.user(t, "bob")
+	alice, err := f.login("alice", pw, "", clientIP)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bob, err := f.login("bob", pw, "", clientIP)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := f.svc.SignedIn(ctx); err != nil || n != 2 {
+		t.Fatalf("right after signing in: %d, %v; want 2", n, err)
+	}
+
+	// Alice keeps using her session; Bob does not, and his hour of idleness ends.
+	f.clk.advance(50 * time.Minute)
+	if _, err := f.svc.Authenticate(ctx, alice.Token); err != nil {
+		t.Fatal(err)
+	}
+	f.clk.advance(11 * time.Minute)
+	if n, err := f.svc.SignedIn(ctx); err != nil || n != 1 {
+		t.Fatalf("after Bob went idle: %d, %v; want 1", n, err)
+	}
+	// The count says what Authenticate says.
+	if _, err := f.svc.Authenticate(ctx, bob.Token); !errors.Is(err, ErrSessionInvalid) {
+		t.Errorf("Bob's idle session still authenticates: %v", err)
+	}
+	if _, err := f.svc.Authenticate(ctx, alice.Token); err != nil {
+		t.Errorf("Alice's session was counted but does not authenticate: %v", err)
+	}
+}
+
 func TestSessionLifetimeAndIdleTimeout(t *testing.T) {
 	f := newFixture(t, func(c *Config) {
 		c.SessionTTL = 3 * time.Hour

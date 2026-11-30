@@ -363,6 +363,12 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Identity, err
 	return identityOf(user), nil
 }
 
+// SignedIn returns how many different people have a session that has not
+// ended, by lifetime or by idleness, the same two tests Authenticate applies.
+func (s *Service) SignedIn(ctx context.Context) (int, error) {
+	return s.store.CountSignedIn(ctx, s.now(), s.cfg.IdleTTL)
+}
+
 func sessionErr(err error) error {
 	if errors.Is(err, store.ErrNotFound) {
 		return ErrSessionInvalid
