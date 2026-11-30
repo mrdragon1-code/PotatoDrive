@@ -22,8 +22,10 @@ import (
 	"potatodrive/internal/accounts"
 	"potatodrive/internal/httpapi"
 	"potatodrive/internal/sftpd"
+	"potatodrive/internal/spacescan"
 	"potatodrive/internal/tlscert"
 	"potatodrive/internal/webdavd"
+	"potatodrive/internal/webui"
 )
 
 func cmdServe(args []string) error {
@@ -99,7 +101,22 @@ func cmdServe(args []string) error {
 	cfg.MaxUploadBytes = maxUploadMiB << 20
 	cfg.ShareRoots = shareRoots
 	cfg.DAV = webdavd.New(a.acc, a.store, a.audit, cfg.MaxUploadBytes, log)
+	cfg.UI = webui.Handler()
+	scanner := spacescan.New(a.store, 6*time.Hour, log)
+	cfg.ShareCreated = scanner.Kick
+	cfg.Info = httpapi.ServerInfo{
+		Name: domain, Version: version, WebPort: originPort(origin),
+		Fingerprint: tlscert.Fingerprint(cert), SelfSigned: certFile == "", Passkeys: passkeys != nil,
+	}
+	if sftpListen != "" {
+		_, p, err := net.SplitHostPort(sftpListen)
+		if err != nil {
+			return fmt.Errorf("-sftp-listen %q: %w", sftpListen, err)
+		}
+		cfg.Info.SFTPPort = p
+	}
 	api := httpapi.New(a.acc, a.store, a.audit, cfg, log)
+	go scanner.Run(ctx)
 
 	sftpFingerprint := "off"
 	if sftpListen != "" {
@@ -154,6 +171,16 @@ func cmdServe(args []string) error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	return srv.Shutdown(shutdownCtx)
+}
+
+// originPort is the port clients use to reach the web interface: the one in
+// origin, or the https default.
+func originPort(origin string) string {
+	u, err := url.Parse(origin)
+	if err != nil || u.Port() == "" {
+		return "443"
+	}
+	return u.Port()
 }
 
 func loadCertificate(dir, certFile, keyFile, domain string) (tls.Certificate, error) {

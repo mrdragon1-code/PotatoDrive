@@ -343,7 +343,7 @@ func TestShareListingHidesInaccessibleShares(t *testing.T) {
 
 	resp, body := alice.do("GET", "/api/shares", nil, nil)
 	expect(t, resp, body, 200, "")
-	if !strings.Contains(string(body), `{"name":"docs","level":"write"}`) {
+	if !strings.Contains(string(body), `{"id":1,"name":"docs","level":"write"}`) {
 		t.Fatalf("alice's shares: %s", body)
 	}
 	resp, body = carol.do("GET", "/api/shares", nil, nil)

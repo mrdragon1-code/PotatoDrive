@@ -340,6 +340,9 @@ func (s *Server) handleAdminShareCreate(w http.ResponseWriter, r *http.Request, 
 		s.fail(w, r, err)
 		return
 	}
+	if s.cfg.ShareCreated != nil {
+		s.cfg.ShareCreated()
+	}
 	writeJSON(w, http.StatusCreated, adminShareJSON{ID: sh.ID, Name: sh.Name, Path: sh.Root, CreatedAt: sh.CreatedAt})
 }
 

@@ -52,8 +52,8 @@ func TestOpenAppliesPragmasAndMigrations(t *testing.T) {
 		t.Fatalf("journal_mode = %q, %v; want wal", mode, err)
 	}
 	var version int
-	if err := s.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 5 {
-		t.Fatalf("user_version = %d, %v; want 5", version, err)
+	if err := s.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 6 {
+		t.Fatalf("user_version = %d, %v; want 6", version, err)
 	}
 }
 

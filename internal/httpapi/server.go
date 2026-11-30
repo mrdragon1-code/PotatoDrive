@@ -35,6 +35,14 @@ type Config struct {
 	// DAV, when set, serves WebDAV under /dav/ behind the same security
 	// layers, with transfer idle timeouts.
 	DAV http.Handler
+	// Info describes the server on the sign-in page.
+	Info ServerInfo
+	// UI, when set, serves the web interface at every path the API does not
+	// use.
+	UI http.Handler
+	// ShareCreated, when set, is called after an administrator creates a
+	// share, so its size can be measured without waiting for the next scan.
+	ShareCreated func()
 }
 
 // DefaultConfig accepts files up to 16 GiB and drops transfers idle for two
@@ -101,10 +109,12 @@ func (s *Server) Handler() http.Handler {
 
 	short("POST /api/login", s.handleLogin)
 	short("POST /api/logout", s.handleLogout)
+	short("GET /api/server", s.handleServer)
 	short("POST /api/passkeys/login/begin", s.handlePasskeyLoginBegin)
 	short("POST /api/passkeys/login/finish", s.handlePasskeyLoginFinish)
 
 	short("GET /api/me", s.authed(s.handleMe))
+	short("GET /api/overview", s.authed(s.handleOverview))
 	short("POST /api/me/password", s.authed(s.handleChangePassword))
 	short("POST /api/me/totp/begin", s.authed(s.handleTOTPBegin))
 	short("POST /api/me/totp/confirm", s.authed(s.handleTOTPConfirm))
@@ -178,6 +188,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "no_such_endpoint", "There is no such API endpoint")
 	})
+	if s.cfg.UI != nil {
+		mux.Handle("/", s.cfg.UI)
+	}
 
 	cop := http.NewCrossOriginProtection()
 	cop.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

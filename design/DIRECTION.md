@@ -39,7 +39,7 @@ what the product does, not from what is trending.
 | Radius | 6 small, 8 to 10 controls, 16 cards | Nested radius is outer minus padding |
 | Icons | lucide-style, 18px, stroke 1.5, muted colour | One set, one stroke |
 | Motion | `cubic-bezier(0.22, 1, 0.36, 1)`; 140ms feedback, 320ms sheets; colour, background, border, opacity and transform only; off under reduced motion | |
-| Language | English first, Italian next | Strings live in one table so a language is a file |
+| Language | English only for now (decided by the user) | Strings stay in one place, so a language can be added later without touching the screens |
 | Responsive | Works from 375px: sidebar becomes a top bar, tables lose columns before they scroll, sheets go full width, touch rows are 48 tall | |
 
 ## What is deliberately absent
@@ -78,5 +78,5 @@ and components, and is meant to be reused by the real interface.
 - **Touch and keyboard.** Visible focus ring on every control, 48 px rows and 44 px
   buttons on coarse pointers, row actions always shown where there is no hover,
   motion switched off under `prefers-reduced-motion`.
-- **Not decided here.** Real logo artwork (the mark is a plain solid oval), the
-  Italian strings, and an empty state for a server with no shares yet.
+- **Not decided here.** Real logo artwork (the mark is a plain solid oval) and an
+  empty state for a server with no shares yet.

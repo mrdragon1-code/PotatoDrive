@@ -20,6 +20,7 @@ import (
 )
 
 type shareJSON struct {
+	ID    int64  `json:"id"`
 	Name  string `json:"name"`
 	Level string `json:"level"`
 }
@@ -32,7 +33,7 @@ func (s *Server) handleShares(w http.ResponseWriter, r *http.Request, sess sessi
 	}
 	out := make([]shareJSON, len(list))
 	for i, sa := range list {
-		out[i] = shareJSON{Name: sa.Share.Name, Level: sa.Level.String()}
+		out[i] = shareJSON{ID: sa.Share.ID, Name: sa.Share.Name, Level: sa.Level.String()}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"shares": out})
 }
