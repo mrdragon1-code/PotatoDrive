@@ -15,6 +15,8 @@ StateDirectory=potatodrive
 StateDirectoryMode=0700
 
 # Plain ports above 1023, so the service holds no privileged capability.
+# On Linux 5.19 or newer, add -landlock to have the kernel confine the program
+# to its own folders too (it then refuses to start if it cannot).
 ExecStart=/usr/local/bin/potatod serve -data /var/lib/potatodrive -listen :8443 -sftp-listen :2222 -share-root /srv/potatodrive
 Restart=on-failure
 RestartSec=3

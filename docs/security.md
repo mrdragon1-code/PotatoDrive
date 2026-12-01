@@ -61,8 +61,17 @@ no access to `/home`, a system call filter (`@system-service`), and only the
 address families it needs. Shares outside `/srv/potatodrive` need a drop-in,
 explained in the unit.
 
-Landlock and seccomp inside the program are planned, opt-in at first; they are
-not written yet because they cannot be tested here.
+With `potatod serve -landlock`, the kernel also confines the program itself
+(Landlock): it can then reach only its data folder, the shares it has when it
+starts and the `-share-root` folders, and read the time zones and the files
+that say how names resolve. Everything else is refused, reading included, even
+if a bug let someone steer the program. It needs Linux 5.19 or newer, and the
+server refuses to start rather than run without it. It is off by default for
+now. A share added from the command line while the server runs, in a folder it
+was not given, can be read only after a restart.
+
+System calls are filtered by systemd (`SystemCallFilter=@system-service`),
+not by the program.
 
 ## On Windows
 
@@ -113,6 +122,10 @@ Tested on Linux (Ubuntu, in the project's CI on every push):
 - The server running under `packaging/systemd/potatod.service`: it answers,
   signs people in, reads and writes files, and runs with no capabilities,
   `NoNewPrivs`, a system call filter, a read-only `/etc` and no `/home`.
+- The same service with `-landlock`: everything above still works, moving
+  files between folders included, and a folder it was not given cannot be
+  read. Breaking the confinement on purpose (no rules applied, or no right to
+  move between folders) makes both the tests and this check fail.
 
 Not tested yet:
 

@@ -56,6 +56,8 @@ internet, give it a real certificate with `-cert` and `-key` and read
 [docs/security.md](docs/security.md) first.
 
 On Linux, `packaging/systemd/potatod.service` runs it as a locked-down service.
+Add `-landlock` to have the kernel confine it to its own folders as well (Linux
+5.19 or newer; see [docs/security.md](docs/security.md#on-linux)).
 
 ### Shares and rules
 
