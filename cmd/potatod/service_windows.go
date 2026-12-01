@@ -129,9 +129,13 @@ func serviceInstall(args []string) error {
 		}
 	}
 
-	// The data folder is named explicitly, so the service and the command line
-	// agree on it; the options given come after and win where they repeat.
-	svcArgs := append([]string{"serve", "-data", o.dir}, args...)
+	// The data folder is always named, as a full path, so the service and the
+	// command line agree on it.
+	svcArgs := []string{"serve"}
+	if !hasFlag(args, "data") {
+		svcArgs = append(svcArgs, "-data", o.dir)
+	}
+	svcArgs = append(svcArgs, args...)
 	s, err := m.CreateService(serviceName, target, mgr.Config{
 		DisplayName:      "PotatoDrive",
 		Description:      "Self-hosted file server: web, SFTP and WebDAV.",
@@ -433,4 +437,16 @@ func shareFolders(shares []store.Share, roots []string) []string {
 		out = append(out, p)
 	}
 	return out
+}
+
+// hasFlag says whether args set the flag name, in any of the forms the flag
+// package accepts: -name, --name, -name=value, --name=value.
+func hasFlag(args []string, name string) bool {
+	for _, a := range args {
+		a = strings.TrimPrefix(strings.TrimPrefix(a, "-"), "-")
+		if a == name || strings.HasPrefix(a, name+"=") {
+			return true
+		}
+	}
+	return false
 }

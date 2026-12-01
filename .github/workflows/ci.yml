@@ -119,8 +119,9 @@ jobs:
             New-Item -ItemType Directory -Force $d | Out-Null
             icacls $d /inheritance:r /grant:r 'Administrators:(OI)(CI)F' 'SYSTEM:(OI)(CI)F' | Out-Null
           }
-          Set-Content -NoNewline C:\pd-ci\docs\hello.txt 'hello from the disk'
-          Set-Content -NoNewline C:\pd-ci\late\late.txt 'late'
+          [IO.File]::WriteAllText('C:\pd-ci\docs\hello.txt', 'hello from the disk')
+          [IO.File]::WriteAllText('C:\pd-ci\late\late.txt', 'late')
+          if (-not (Test-Path C:\pd-ci\docs\hello.txt)) { throw 'the test file was not made' }
           'correct horse battery staple' | .\potatod.exe useradd -name ci -admin -data C:\pd-ci\data
           .\potatod.exe shareadd -name docs -path C:\pd-ci\docs -data C:\pd-ci\data
           .\potatod.exe grant -share docs -user ci -level write -data C:\pd-ci\data
@@ -189,7 +190,7 @@ jobs:
         if: failure()
         run: |
           Get-ChildItem -Force C:\pd-ci\docs, C:\pd-ci\late -ErrorAction Continue | Format-Table FullName, Length, Attributes
-          icacls C:\pd-ci C:\pd-ci\docs C:\pd-ci\docs\hello.txt
+          foreach ($p in 'C:\pd-ci', 'C:\pd-ci\docs', 'C:\pd-ci\docs\hello.txt') { icacls $p }
           Get-CimInstance Win32_Service -Filter "Name='PotatoDrive'" | Format-List Name, StartName, State, PathName
           .\potatod.exe help 2>&1 | Select-Object -First 1
       - name: What the service logged
