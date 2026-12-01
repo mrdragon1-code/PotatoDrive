@@ -77,11 +77,12 @@ func parseServe(args []string) (*serveOptions, error) {
 }
 
 func cmdServe(args []string) error {
-	return serve(context.Background(), args)
+	return serve(context.Background(), args, nil)
 }
 
 // serve runs the server until ctx ends or the process is asked to stop.
-func serve(parent context.Context, args []string) error {
+// ready, if not nil, is called once every listener is open.
+func serve(parent context.Context, args []string, ready func()) error {
 	o, err := parseServe(args)
 	if err != nil {
 		return err
@@ -217,8 +218,17 @@ func serve(parent context.Context, args []string) error {
 			strconv.Quote(a.dir))
 	}
 
+	// The port is taken here, so a port already in use is an error of serve
+	// itself, before anyone is told the server is ready.
+	ln, err := net.Listen("tcp", listen)
+	if err != nil {
+		return fmt.Errorf("HTTPS: %w", err)
+	}
 	errc := make(chan error, 1)
-	go func() { errc <- srv.ListenAndServeTLS("", "") }()
+	go func() { errc <- srv.ServeTLS(ln, "", "") }()
+	if ready != nil {
+		ready()
+	}
 	select {
 	case err := <-errc:
 		return err

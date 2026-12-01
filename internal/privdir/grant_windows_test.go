@@ -130,3 +130,33 @@ func TestGrantKeepsWhetherTheFolderInherits(t *testing.T) {
 		}
 	}
 }
+
+func TestGrantRefusesFoldersThatAreTooBroad(t *testing.T) {
+	win := os.Getenv("SystemRoot")
+	pf := os.Getenv("ProgramFiles")
+	pd := os.Getenv("ProgramData")
+	users := filepath.Dir(os.Getenv("USERPROFILE"))
+	for _, dir := range []string{
+		`C:\`, `D:\`, `c:\`,
+		win, filepath.Join(win, "System32"),
+		pf, filepath.Join(pf, "PotatoDrive"),
+		pd, filepath.Join(pd, "PotatoDrive"),
+		users,
+	} {
+		if err := TooBroad(dir); err == nil {
+			t.Errorf("%s was accepted", dir)
+		}
+		if err := Grant(dir, networkService(t)); err == nil {
+			t.Errorf("Grant on %s succeeded", dir)
+		}
+	}
+	for _, dir := range []string{
+		t.TempDir(),
+		filepath.Join(os.Getenv("USERPROFILE"), "Pictures"),
+		`D:\Shares\photos`,
+	} {
+		if err := TooBroad(dir); err != nil {
+			t.Errorf("%s was refused: %v", dir, err)
+		}
+	}
+}

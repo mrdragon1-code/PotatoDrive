@@ -10,6 +10,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -115,6 +117,16 @@ func serviceInstall(args []string) error {
 		return errors.New("the service is already installed; run potatod service uninstall first")
 	}
 
+	svcArgs, err := serviceArgs(o)
+	if err != nil {
+		return err
+	}
+	for _, root := range o.shareRoots {
+		if err := privdir.TooBroad(root); err != nil {
+			return fmt.Errorf("-share-root: %w", err)
+		}
+	}
+
 	self, err := os.Executable()
 	if err != nil {
 		return err
@@ -123,20 +135,35 @@ func serviceInstall(args []string) error {
 	if err != nil {
 		return err
 	}
+	copied := false
 	if !strings.EqualFold(filepath.Clean(self), filepath.Clean(target)) {
 		if err := copyFile(self, target); err != nil {
 			return fmt.Errorf("copy the program to %s: %w", target, err)
 		}
+		copied = true
 	}
 
-	// The data folder is always named, as a full path, so the service and the
-	// command line agree on it.
-	svcArgs := []string{"serve"}
-	if !hasFlag(args, "data") {
-		svcArgs = append(svcArgs, "-data", o.dir)
+	// Anything that fails from here on undoes what was done, so that a second
+	// try starts clean instead of finding half a service.
+	var s *mgr.Service
+	var granted []string
+	var sid *windows.SID
+	undo := func(why error) error {
+		for _, folder := range granted {
+			_ = privdir.Revoke(folder, sid)
+		}
+		if s != nil {
+			_ = s.Delete()
+			s.Close()
+		}
+		if copied {
+			_ = os.Remove(target)
+			_ = os.Remove(filepath.Dir(target))
+		}
+		return fmt.Errorf("%w; nothing was installed", why)
 	}
-	svcArgs = append(svcArgs, args...)
-	s, err := m.CreateService(serviceName, target, mgr.Config{
+
+	s, err = m.CreateService(serviceName, target, mgr.Config{
 		DisplayName:      "PotatoDrive",
 		Description:      "Self-hosted file server: web, SFTP and WebDAV.",
 		StartType:        mgr.StartAutomatic,
@@ -145,46 +172,101 @@ func serviceInstall(args []string) error {
 		ServiceStartName: privdir.ServiceAccount,
 	}, svcArgs...)
 	if err != nil {
-		return fmt.Errorf("register the service: %w", err)
+		s = nil
+		return undo(fmt.Errorf("register the service: %w", err))
 	}
-	defer s.Close()
-	_ = s.SetRecoveryActions([]mgr.RecoveryAction{
+	// Restart after a crash, and also after the server stops with an error
+	// (Windows counts only crashes unless told otherwise).
+	if err := s.SetRecoveryActions([]mgr.RecoveryAction{
 		{Type: mgr.ServiceRestart, Delay: 5 * time.Second},
 		{Type: mgr.ServiceRestart, Delay: 30 * time.Second},
 		{Type: mgr.NoAction},
-	}, 24*60*60)
+	}, 24*60*60); err != nil {
+		fmt.Printf("  Warning: the service will not restart by itself after a failure: %v\n", err)
+	} else if err := s.SetRecoveryActionsOnNonCrashFailures(true); err != nil {
+		fmt.Printf("  Warning: the service will restart after a crash only: %v\n", err)
+	}
 
-	sid, ok := privdir.ServiceSID()
-	if !ok {
-		_ = s.Delete()
-		return errors.New("the service account was not created; the service was removed again")
+	var ok bool
+	if sid, ok = privdir.ServiceSID(); !ok {
+		return undo(errors.New("the service account was not created"))
 	}
 	if err := os.MkdirAll(o.dir, 0o700); err != nil {
-		return err
+		return undo(err)
 	}
 	// Opening the data folder sets its permissions, now including the service.
 	a, err := openApp(o.dir, nil)
 	if err != nil {
-		return err
+		return undo(err)
 	}
 	shares, err := a.store.ListShares(context.Background())
 	a.Close()
 	if err != nil {
-		return err
+		return undo(err)
 	}
-	fmt.Printf("Installed the service; it runs as %s from %s.\n", privdir.ServiceAccount, target)
+	fmt.Printf("Installing the service; it runs as %s from %s.\n", privdir.ServiceAccount, target)
 	fmt.Printf("  Data:   %s (SYSTEM, Administrators and the service only)\n", o.dir)
 	for _, folder := range shareFolders(shares, o.shareRoots) {
+		// Windows applies the change to everything inside, which takes a while
+		// on a folder with many files.
+		fmt.Printf("  Access: %s ... ", folder)
 		if err := privdir.Grant(folder, sid); err != nil {
-			fmt.Printf("  Could not let the service use %s: %v\n", folder, err)
+			fmt.Println("not given")
+			if slices.Contains(o.shareRoots, folder) {
+				return undo(fmt.Errorf("give the service %s: %w", folder, err))
+			}
+			// An existing share the service cannot use stays unavailable,
+			// as it would be if its folder were gone.
+			fmt.Printf("    %v\n", err)
 			continue
 		}
-		fmt.Printf("  Access: %s (the service may read and change it)\n", folder)
+		granted = append(granted, folder)
+		fmt.Println("the service may read and change it")
 	}
+	defer s.Close()
+	// Installed: a failure to start is reported, but the service stays, so
+	// the log can be read and the problem fixed.
 	if err := s.Start(); err != nil {
 		return fmt.Errorf("installed, but it did not start: %w (see %s)", err, filepath.Join(o.dir, "potatod.log"))
 	}
 	return waitFor(s, svc.Running)
+}
+
+// serviceArgs is the command line the service is registered with: built from
+// the options already checked, with every path made absolute, because the
+// service starts in System32 and would read relative paths from there.
+func serviceArgs(o *serveOptions) ([]string, error) {
+	args := []string{
+		"serve",
+		"-data", o.dir,
+		"-listen", o.listen,
+		"-sftp-listen=" + o.sftpListen,
+		"-domain", o.domain,
+		"-max-upload", strconv.FormatInt(o.maxUploadMiB, 10),
+	}
+	if o.origin != "" {
+		args = append(args, "-origin", o.origin)
+	}
+	for _, root := range o.shareRoots {
+		args = append(args, "-share-root", root)
+	}
+	if o.certFile != "" || o.keyFile != "" {
+		for _, f := range []struct{ flag, path string }{{"cert", o.certFile}, {"key", o.keyFile}} {
+			abs, err := filepath.Abs(f.path)
+			if err != nil {
+				return nil, err
+			}
+			// Only the data folder is the service's to read.
+			if !strings.HasPrefix(strings.ToLower(abs), strings.ToLower(o.dir)+`\`) {
+				return nil, fmt.Errorf("-%s %s: the service can read files only in its data folder; copy it into %s and give that path", f.flag, abs, o.dir)
+			}
+			args = append(args, "-"+f.flag, abs)
+		}
+	}
+	if o.confine {
+		return nil, errors.New("-landlock is for Linux; the service would refuse to start with it")
+	}
+	return args, nil
 }
 
 func serviceUninstall(args []string) error {
@@ -230,9 +312,14 @@ func serviceUninstall(args []string) error {
 		}
 	}
 
-	// The account still exists while the service does: take its permissions
-	// back first.
-	if sid, ok := privdir.ServiceSID(); ok {
+	// The account's SID is read while the service, and so the account, still
+	// exists. The permissions are taken back only once the service is gone:
+	// if unregistering fails, the service keeps everything it needs to run.
+	sid, haveSID := privdir.ServiceSID()
+	if err := s.Delete(); err != nil {
+		return fmt.Errorf("unregister the service: %w", err)
+	}
+	if haveSID {
 		var folders []string
 		if a, err := openApp(dir, nil); err == nil {
 			shares, _ := a.store.ListShares(context.Background())
@@ -246,9 +333,6 @@ func serviceUninstall(args []string) error {
 			}
 			fmt.Printf("  Removed the service's access to %s\n", folder)
 		}
-	}
-	if err := s.Delete(); err != nil {
-		return fmt.Errorf("unregister the service: %w", err)
 	}
 
 	target, err := installedExe()
@@ -384,18 +468,36 @@ func runningAsService() bool {
 type serviceHandler struct{ args []string }
 
 func (h *serviceHandler) Execute(_ []string, requests <-chan svc.ChangeRequest, status chan<- svc.Status) (bool, uint32) {
-	status <- svc.Status{State: svc.StartPending}
+	const startHint, stopHint = 60 * time.Second, 30 * time.Second
+	status <- svc.Status{State: svc.StartPending, WaitHint: uint32(startHint / time.Millisecond)}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { done <- serve(ctx, h.args) }()
+	readyc := make(chan struct{})
+	go func() { done <- serve(ctx, h.args, func() { close(readyc) }) }()
+
+	// Running is said only once the ports are open: until then a port in use,
+	// a bad certificate or a damaged database is a failed start, which Windows
+	// reports and, with the recovery actions, retries.
+	failed := func(err error) (bool, uint32) {
+		fmt.Fprintln(os.Stderr, "potatod:", err)
+		return false, 1
+	}
+	select {
+	case <-readyc:
+	case err := <-done:
+		if err == nil {
+			err = errors.New("the server ended before it was ready")
+		}
+		return failed(err)
+	}
 	status <- svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown}
+
 	for {
 		select {
 		case err := <-done:
 			if err != nil {
-				fmt.Fprintln(os.Stderr, "potatod:", err)
-				return false, 1
+				return failed(err)
 			}
 			return false, 0
 		case r := <-requests:
@@ -403,12 +505,21 @@ func (h *serviceHandler) Execute(_ []string, requests <-chan svc.ChangeRequest, 
 			case svc.Interrogate:
 				status <- r.CurrentStatus
 			case svc.Stop, svc.Shutdown:
-				status <- svc.Status{State: svc.StopPending}
 				cancel()
-				if err := <-done; err != nil {
-					fmt.Fprintln(os.Stderr, "potatod:", err)
+				// Tell Windows the stop is moving, so it does not give up on it.
+				tick := time.NewTicker(2 * time.Second)
+				defer tick.Stop()
+				for checkpoint := uint32(1); ; checkpoint++ {
+					status <- svc.Status{State: svc.StopPending, CheckPoint: checkpoint, WaitHint: uint32(stopHint / time.Millisecond)}
+					select {
+					case err := <-done:
+						if err != nil {
+							return failed(err)
+						}
+						return false, 0
+					case <-tick.C:
+					}
 				}
-				return false, 0
 			}
 		}
 	}
@@ -437,16 +548,4 @@ func shareFolders(shares []store.Share, roots []string) []string {
 		out = append(out, p)
 	}
 	return out
-}
-
-// hasFlag says whether args set the flag name, in any of the forms the flag
-// package accepts: -name, --name, -name=value, --name=value.
-func hasFlag(args []string, name string) bool {
-	for _, a := range args {
-		a = strings.TrimPrefix(strings.TrimPrefix(a, "-"), "-")
-		if a == name || strings.HasPrefix(a, name+"=") {
-			return true
-		}
-	}
-	return false
 }

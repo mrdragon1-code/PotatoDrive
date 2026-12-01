@@ -125,6 +125,15 @@ jobs:
           'correct horse battery staple' | .\potatod.exe useradd -name ci -admin -data C:\pd-ci\data
           .\potatod.exe shareadd -name docs -path C:\pd-ci\docs -data C:\pd-ci\data
           .\potatod.exe grant -share docs -user ci -level write -data C:\pd-ci\data
+      - name: A whole drive is refused, and leaves nothing behind
+        run: |
+          .\potatod.exe service install -data C:\pd-ci\data -share-root C:\ -sftp-listen=
+          if ($LASTEXITCODE -eq 0) { throw 'C:\ was accepted as a share root' }
+          sc.exe query PotatoDrive | Out-Null
+          if ($LASTEXITCODE -eq 0) { throw 'a service was left registered' }
+          if (Test-Path "$env:ProgramFiles\PotatoDrive") { throw 'a copy was left in Program Files' }
+          if ((icacls C:\ | Out-String) -match 'PotatoDrive') { throw 'C:\ was given to the service' }
+          exit 0
       - name: Install the service
         run: .\potatod.exe service install -data C:\pd-ci\data -listen 127.0.0.1:8443 -sftp-listen= -domain localhost
       - name: It serves the shared folder

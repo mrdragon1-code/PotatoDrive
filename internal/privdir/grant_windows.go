@@ -4,6 +4,8 @@ package privdir
 
 import (
 	"fmt"
+	"path/filepath"
+	"strings"
 
 	"golang.org/x/sys/windows"
 )
@@ -28,9 +30,54 @@ func ServiceSID() (*windows.SID, bool) {
 
 // Grant lets sid read and change everything in dir, including what is
 // created there later. The folder's other entries, and whether it inherits
-// from its parent, stay as they are.
+// from its parent, stay as they are. It refuses the folders TooBroad names.
 func Grant(dir string, sid *windows.SID) error {
+	if err := TooBroad(dir); err != nil {
+		return err
+	}
 	return change(dir, sid, windows.GRANT_ACCESS)
+}
+
+// TooBroad refuses a folder that must never be handed to the service: the
+// root of a drive, Windows itself, the program folders (the service's own
+// program is there), ProgramData (its data is there), and the folder that
+// holds everyone's profile, or anything that contains one of them. A
+// person's own folder, such as C:\Users\anna\Photos, is fine.
+func TooBroad(dir string) error {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return err
+	}
+	abs = filepath.Clean(abs)
+	if filepath.Dir(abs) == abs || strings.EqualFold(abs, filepath.VolumeName(abs)+`\`) {
+		return fmt.Errorf("%s is the root of a drive; share a folder inside it instead", abs)
+	}
+	type known struct {
+		id     *windows.KNOWNFOLDERID
+		inside bool // also refuse what is inside it
+	}
+	for _, k := range []known{
+		{windows.FOLDERID_Windows, true},
+		{windows.FOLDERID_ProgramFiles, true},
+		{windows.FOLDERID_ProgramFilesX86, true},
+		{windows.FOLDERID_ProgramData, true},
+		{windows.FOLDERID_UserProfiles, false},
+	} {
+		p, err := windows.KnownFolderPath(k.id, 0)
+		if err != nil || p == "" {
+			continue
+		}
+		if within(p, abs) || (k.inside && within(abs, p)) {
+			return fmt.Errorf("%s is or contains a system folder (%s); share a folder of your own instead", abs, p)
+		}
+	}
+	return nil
+}
+
+// within says whether path is parent or below it, ignoring case as Windows does.
+func within(path, parent string) bool {
+	rel, err := filepath.Rel(parent, path)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, `..\`) && !filepath.IsAbs(rel)
 }
 
 // Revoke removes every entry for sid that was set on dir itself. Doing it
