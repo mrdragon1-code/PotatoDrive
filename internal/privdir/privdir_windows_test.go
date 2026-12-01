@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -18,6 +19,37 @@ func daclOf(t *testing.T, path string) string {
 		t.Fatal(err)
 	}
 	return sd.String()
+}
+
+// grants says whether an entry of the folder's access list allows full
+// control to sid. It compares the accounts themselves: the text form of the
+// list writes some accounts with a short alias (LA for the machine's built-in
+// administrator, which is the account CI runs as), not their number.
+func grants(t *testing.T, path string, sid *windows.SID) bool {
+	t.Helper()
+	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		t.Fatal(err)
+	}
+	acl, _, err := sd.DACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := uint32(0); i < uint32(acl.AceCount); i++ {
+		var ace *windows.ACCESS_ALLOWED_ACE
+		if err := windows.GetAce(acl, i, &ace); err != nil {
+			t.Fatal(err)
+		}
+		const fileAllAccess = 0x1f01ff // FA in the text form
+		if ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE || ace.Mask&fileAllAccess != fileAllAccess {
+			continue
+		}
+		// #nosec G103 -- the account follows the entry's header, as Windows lays it out
+		if (*windows.SID)(unsafe.Pointer(&ace.SidStart)).Equals(sid) {
+			return true
+		}
+	}
+	return false
 }
 
 // Broad groups that must never keep access: Everyone, Users, Authenticated
@@ -50,8 +82,8 @@ func TestRestrictRemovesBroadAccess(t *testing.T) {
 				t.Errorf("%s still grants a broad group (%s): %s", p, b, d)
 			}
 		}
-		if !strings.Contains(d, me) {
-			t.Errorf("%s does not grant the current account: %s", p, d)
+		if !grants(t, p, user.User.Sid) {
+			t.Errorf("%s does not grant the current account (%s): %s", p, me, d)
 		}
 	}
 	if !strings.HasPrefix(daclOf(t, dir), "D:P") {
