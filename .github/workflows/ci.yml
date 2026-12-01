@@ -168,6 +168,41 @@ jobs:
           test -z "$(sudo nsenter -t "$pid" -m -- sh -c 'ls -A /home 2> /dev/null')"
       - name: Exposure of the unit, as systemd sees it
         run: systemd-analyze security --no-pager potatod.service
+      # The same service, now also confined by the kernel (-landlock).
+      - name: With Landlock, everything above still works
+        run: |
+          sudo mkdir -p /etc/systemd/system/potatod.service.d
+          printf '[Service]\nExecStart=\nExecStart=/usr/local/bin/potatod serve -data /var/lib/potatodrive -listen :8443 -sftp-listen :2222 -share-root /srv/potatodrive -landlock\n' \
+            | sudo tee /etc/systemd/system/potatod.service.d/landlock.conf > /dev/null
+          sudo systemctl daemon-reload
+          sudo systemctl restart potatod
+          for i in $(seq 1 30); do curl -ksf https://127.0.0.1:8443/api/server > /dev/null && break; sleep 1; done
+          sudo journalctl -u potatod --no-pager | grep 'landlock: the server is confined'
+          jar=$(mktemp)
+          curl -ksf -c "$jar" -H 'Content-Type: application/json' -d '{"name":"ci","password":"correct horse battery staple"}' https://127.0.0.1:8443/api/login > /dev/null
+          test "$(curl -ksf -b "$jar" https://127.0.0.1:8443/api/shares/docs/download/hello.txt)" = "hello from the disk"
+          curl -ksf -b "$jar" -X PUT -H 'Content-Type: application/octet-stream' --data-binary 'confined' https://127.0.0.1:8443/api/shares/docs/files/confined.txt > /dev/null
+          # A move from one folder to another needs a right Landlock leaves out unless asked.
+          curl -ksf -b "$jar" -H 'Content-Type: application/json' -d '{"path":"sub"}' https://127.0.0.1:8443/api/shares/docs/mkdir > /dev/null
+          curl -ksf -b "$jar" -H 'Content-Type: application/json' -d '{"from":"confined.txt","to":"sub/confined.txt"}' https://127.0.0.1:8443/api/shares/docs/move > /dev/null
+          test "$(sudo cat /srv/potatodrive/docs/sub/confined.txt)" = "confined"
+      - name: With Landlock, a folder it was not given stays out of reach until a restart
+        run: |
+          # /srv/late is readable for the service as far as systemd goes, and is
+          # not one of the folders Landlock was given at start.
+          sudo install -d -o potatodrive -g potatodrive -m 0755 /srv/late
+          echo 'late' | sudo -u potatodrive tee /srv/late/late.txt > /dev/null
+          cli() { sudo -u potatodrive /usr/local/bin/potatod "$@" -data /var/lib/potatodrive; }
+          cli shareadd -name late -path /srv/late
+          cli grant -share late -user ci -level read
+          jar=$(mktemp)
+          login() { curl -ksf -c "$jar" -H 'Content-Type: application/json' -d '{"name":"ci","password":"correct horse battery staple"}' https://127.0.0.1:8443/api/login > /dev/null; }
+          login
+          if curl -ksf -b "$jar" https://127.0.0.1:8443/api/shares/late/download/late.txt; then echo "Landlock let the server read a folder it was not given"; exit 1; fi
+          sudo systemctl restart potatod
+          for i in $(seq 1 30); do curl -ksf https://127.0.0.1:8443/api/server > /dev/null && break; sleep 1; done
+          login
+          test "$(curl -ksf -b "$jar" https://127.0.0.1:8443/api/shares/late/download/late.txt)" = "late"
       - name: What the service logged
         if: always()
         run: sudo journalctl -u potatod --no-pager | tail -40

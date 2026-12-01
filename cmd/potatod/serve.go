@@ -22,6 +22,7 @@ import (
 
 	"potatodrive/internal/accounts"
 	"potatodrive/internal/httpapi"
+	"potatodrive/internal/sandbox"
 	"potatodrive/internal/sftpd"
 	"potatodrive/internal/spacescan"
 	"potatodrive/internal/tlscert"
@@ -33,6 +34,7 @@ func cmdServe(args []string) error {
 	var listen, sftpListen, domain, origin, certFile, keyFile string
 	var maxUploadMiB int64
 	var shareRoots []string
+	var confine bool
 	dir, err := parse("serve", args, func(fs *flag.FlagSet) {
 		fs.Func("share-root", "`folder` under which admins may create shares from the web; repeat for more",
 			func(v string) error {
@@ -53,6 +55,8 @@ func cmdServe(args []string) error {
 		fs.StringVar(&certFile, "cert", "", "TLS certificate `file`; a self-signed one is made if empty")
 		fs.StringVar(&keyFile, "key", "", "TLS private key `file`, with -cert")
 		fs.Int64Var(&maxUploadMiB, "max-upload", 16*1024, "largest accepted file in `MiB`")
+		fs.BoolVar(&confine, "landlock", false,
+			"Linux: let the kernel confine the server to its data folder, its shares and the -share-root folders; refuse to start if it cannot")
 	})
 	if err != nil {
 		return err
@@ -167,6 +171,14 @@ func cmdServe(args []string) error {
 		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
 	}
 
+	// Everything the server opens by name before this point is open; from here
+	// on it only needs its own folders.
+	if confine {
+		if err := confineServer(ctx, a, shareRoots, log); err != nil {
+			return err
+		}
+	}
+
 	users, err := a.store.ListUsers(ctx)
 	if err != nil {
 		return err
@@ -189,6 +201,41 @@ func cmdServe(args []string) error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	return srv.Shutdown(shutdownCtx)
+}
+
+// confineServer asks the kernel to keep the server inside its data folder,
+// the shares it has now, and the folders new shares may be made in. A share
+// added later from the command line, somewhere else, is out of reach until
+// the server restarts: opening it fails with "permission denied". Shares made
+// from the web are always below a -share-root, so they are not affected.
+func confineServer(ctx context.Context, a *app, shareRoots []string, log *slog.Logger) error {
+	shares, err := a.store.ListShares(ctx)
+	if err != nil {
+		return err
+	}
+	rw := append([]string{a.dir}, shareRoots...)
+	for _, sh := range shares {
+		if _, err := os.Stat(sh.Root); err != nil {
+			// A share whose folder is gone cannot be allowed; it stays
+			// unavailable, as it would without confinement.
+			log.Warn("landlock: a share's folder is missing and stays out of reach", "share", sh.Name, "folder", sh.Root)
+			continue
+		}
+		rw = append(rw, sh.Root)
+	}
+	for i, p := range rw {
+		abs, err := filepath.Abs(p)
+		if err != nil {
+			return err
+		}
+		rw[i] = abs
+	}
+	rep, err := sandbox.Confine(sandbox.Paths{ReadWrite: rw, ReadOnly: sandbox.SystemReadOnly})
+	if err != nil {
+		return fmt.Errorf("-landlock: %w", err)
+	}
+	log.Info("landlock: the server is confined", "abi", rep.ABI, "folders", len(rw))
+	return nil
 }
 
 // uploadLimit turns the -max-upload flag, in MiB, into bytes. The size must be

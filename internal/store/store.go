@@ -64,6 +64,9 @@ func Open(path string) (*Store, error) {
 		"synchronous(NORMAL)",
 		"busy_timeout(5000)",
 		"trusted_schema(0)",
+		// Temporary tables and sorts stay in memory, never in /tmp: the
+		// server may be confined to its own folders (see internal/sandbox).
+		"temp_store(MEMORY)",
 	} {
 		q.Add("_pragma", pragma)
 	}
