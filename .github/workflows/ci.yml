@@ -94,6 +94,101 @@ jobs:
           CGO_ENABLED: "0"
         run: go build -trimpath -ldflags "-s -w" -o /dev/null ./cmd/potatod
 
+  # The Windows service, from install to uninstall, on a machine where the
+  # shared folders are closed to everyone but administrators, like a person's
+  # own folders: the service account gets exactly those folders, serves them,
+  # and loses them again on uninstall.
+  windows-service:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Build
+        env:
+          CGO_ENABLED: "0"
+        run: go build -o potatod.exe ./cmd/potatod
+      - name: Folders closed to everyone but administrators
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($d in 'C:\pd-ci\docs', 'C:\pd-ci\late') {
+            New-Item -ItemType Directory -Force $d | Out-Null
+            icacls $d /inheritance:r /grant:r 'Administrators:(OI)(CI)F' 'SYSTEM:(OI)(CI)F' | Out-Null
+          }
+          Set-Content -NoNewline C:\pd-ci\docs\hello.txt 'hello from the disk'
+          Set-Content -NoNewline C:\pd-ci\late\late.txt 'late'
+          'correct horse battery staple' | .\potatod.exe useradd -name ci -admin -data C:\pd-ci\data
+          .\potatod.exe shareadd -name docs -path C:\pd-ci\docs -data C:\pd-ci\data
+          .\potatod.exe grant -share docs -user ci -level write -data C:\pd-ci\data
+      - name: Install the service
+        run: .\potatod.exe service install -data C:\pd-ci\data -listen 127.0.0.1:8443 -sftp-listen= -domain localhost
+      - name: It serves the shared folder
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($i in 1..30) { curl.exe -ksf https://127.0.0.1:8443/api/server *> $null; if ($LASTEXITCODE -eq 0) { break }; Start-Sleep 1 }
+          $jar = New-TemporaryFile
+          curl.exe -ksf -c $jar -H 'Content-Type: application/json' -d '{"name":"ci","password":"correct horse battery staple"}' https://127.0.0.1:8443/api/login | Out-Null
+          $got = curl.exe -ksf -b $jar https://127.0.0.1:8443/api/shares/docs/download/hello.txt
+          if ($got -ne 'hello from the disk') { throw "download gave '$got'" }
+          curl.exe -ksf -b $jar -X PUT -H 'Content-Type: application/octet-stream' --data-binary 'from the service' https://127.0.0.1:8443/api/shares/docs/files/up.txt | Out-Null
+          if ((Get-Content -Raw C:\pd-ci\docs\up.txt) -ne 'from the service') { throw 'the upload did not land' }
+      - name: It runs as its own low-privilege account, from Program Files
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $p = Get-CimInstance Win32_Process -Filter "Name='potatod.exe' AND ExecutablePath LIKE '%Program Files%'"
+          if (-not $p) { throw 'no service process from Program Files' }
+          $o = Invoke-CimMethod -InputObject $p -MethodName GetOwner
+          "owner: $($o.Domain)\$($o.User)"
+          if ("$($o.Domain)\$($o.User)" -ne 'NT SERVICE\PotatoDrive') { throw 'wrong account' }
+          (Get-CimInstance Win32_Service -Filter "Name='PotatoDrive'") | Format-List Name, StartName, StartMode, State, PathName
+      - name: Only the right accounts can reach its folders
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $data = icacls C:\pd-ci\data | Out-String; $data
+          if ($data -notmatch 'NT SERVICE\\PotatoDrive') { throw 'the data folder does not let the service in' }
+          if ($data -match 'Users|Everyone') { throw 'the data folder lets broad groups in' }
+          $docs = icacls C:\pd-ci\docs | Out-String; $docs
+          if ($docs -notmatch 'NT SERVICE\\PotatoDrive:\(OI\)\(CI\)\(M\)') { throw 'the share was not given to the service' }
+          $late = icacls C:\pd-ci\late | Out-String
+          if ($late -match 'PotatoDrive') { throw 'a folder that is not shared was given to the service' }
+      - name: A share added while it runs is given to the service at once
+        run: |
+          $ErrorActionPreference = 'Stop'
+          .\potatod.exe shareadd -name late -path C:\pd-ci\late -data C:\pd-ci\data
+          .\potatod.exe grant -share late -user ci -level read -data C:\pd-ci\data
+          $jar = New-TemporaryFile
+          curl.exe -ksf -c $jar -H 'Content-Type: application/json' -d '{"name":"ci","password":"correct horse battery staple"}' https://127.0.0.1:8443/api/login | Out-Null
+          $got = curl.exe -ksf -b $jar https://127.0.0.1:8443/api/shares/late/download/late.txt
+          if ($got -ne 'late') { throw "download gave '$got'" }
+          # The command line kept the service's access to its data.
+          if ((icacls C:\pd-ci\data | Out-String) -notmatch 'NT SERVICE\\PotatoDrive') { throw 'the command line locked the service out' }
+      - name: Stop, start, and the status in between
+        run: |
+          $ErrorActionPreference = 'Stop'
+          .\potatod.exe service stop
+          if ((.\potatod.exe service status) -ne 'stopped') { throw 'not stopped' }
+          .\potatod.exe service start
+          if ((.\potatod.exe service status) -ne 'running') { throw 'not running' }
+      - name: Uninstall leaves nothing of the service behind
+        run: |
+          $ErrorActionPreference = 'Stop'
+          .\potatod.exe service uninstall -data C:\pd-ci\data
+          sc.exe query PotatoDrive | Out-Null
+          if ($LASTEXITCODE -eq 0) { throw 'the service is still registered' }
+          foreach ($d in 'C:\pd-ci\data', 'C:\pd-ci\docs', 'C:\pd-ci\late') {
+            $a = icacls $d | Out-String
+            if ($a -match 'PotatoDrive|S-1-5-80-') { throw "$d still has the service's account: $a" }
+          }
+          if (Test-Path "$env:ProgramFiles\PotatoDrive") { throw 'the program is still in Program Files' }
+          if (-not (Test-Path C:\pd-ci\data\potato.db)) { throw 'the data was not kept' }
+      - name: What the service logged
+        if: always()
+        run: if (Test-Path C:\pd-ci\data\potatod.log) { Get-Content C:\pd-ci\data\potatod.log -Tail 40 }
+
   # Known vulnerabilities in the Go dependencies and the standard library as
   # used, the security linter (every exception in the code carries its reason),
   # and a short fuzzing of what keeps paths inside a share. On Linux the fuzzer

@@ -373,6 +373,8 @@ func cmdShareAdd(args []string) error {
 		return describe(err, "share", name)
 	}
 	fmt.Printf("Published %s as share %s. Nobody can see it until you grant access.\n", abs, name)
+	// When the Windows service is installed, its account needs the folder too.
+	grantShareFolder(abs)
 	return nil
 }
 

@@ -30,11 +30,18 @@ import (
 	"potatodrive/internal/webui"
 )
 
-func cmdServe(args []string) error {
-	var listen, sftpListen, domain, origin, certFile, keyFile string
-	var maxUploadMiB int64
-	var shareRoots []string
-	var confine bool
+// serveOptions are the flags of potatod serve. The Windows service is
+// installed with the same ones, checked the same way.
+type serveOptions struct {
+	dir                                                   string
+	listen, sftpListen, domain, origin, certFile, keyFile string
+	maxUploadMiB                                          int64
+	shareRoots                                            []string
+	confine                                               bool
+}
+
+func parseServe(args []string) (*serveOptions, error) {
+	o := &serveOptions{}
 	dir, err := parse("serve", args, func(fs *flag.FlagSet) {
 		fs.Func("share-root", "`folder` under which admins may create shares from the web; repeat for more",
 			func(v string) error {
@@ -45,22 +52,42 @@ func cmdServe(args []string) error {
 				if info, err := os.Stat(abs); err != nil || !info.IsDir() {
 					return fmt.Errorf("%s is not an existing folder", abs)
 				}
-				shareRoots = append(shareRoots, abs)
+				o.shareRoots = append(o.shareRoots, abs)
 				return nil
 			})
-		fs.StringVar(&listen, "listen", ":8443", "`address` for HTTPS and WebDAV")
-		fs.StringVar(&sftpListen, "sftp-listen", ":2222", "`address` for SFTP; empty turns SFTP off")
-		fs.StringVar(&domain, "domain", "localhost", "host `name` clients use; passkeys are bound to it")
-		fs.StringVar(&origin, "origin", "", "full `URL` clients open, if not https://DOMAIN:PORT")
-		fs.StringVar(&certFile, "cert", "", "TLS certificate `file`; a self-signed one is made if empty")
-		fs.StringVar(&keyFile, "key", "", "TLS private key `file`, with -cert")
-		fs.Int64Var(&maxUploadMiB, "max-upload", 16*1024, "largest accepted file in `MiB`")
-		fs.BoolVar(&confine, "landlock", false,
+		fs.StringVar(&o.listen, "listen", ":8443", "`address` for HTTPS and WebDAV")
+		fs.StringVar(&o.sftpListen, "sftp-listen", ":2222", "`address` for SFTP; empty turns SFTP off")
+		fs.StringVar(&o.domain, "domain", "localhost", "host `name` clients use; passkeys are bound to it")
+		fs.StringVar(&o.origin, "origin", "", "full `URL` clients open, if not https://DOMAIN:PORT")
+		fs.StringVar(&o.certFile, "cert", "", "TLS certificate `file`; a self-signed one is made if empty")
+		fs.StringVar(&o.keyFile, "key", "", "TLS private key `file`, with -cert")
+		fs.Int64Var(&o.maxUploadMiB, "max-upload", 16*1024, "largest accepted file in `MiB`")
+		fs.BoolVar(&o.confine, "landlock", false,
 			"Linux: let the kernel confine the server to its data folder, its shares and the -share-root folders; refuse to start if it cannot")
 	})
 	if err != nil {
+		return nil, err
+	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, err
+	}
+	o.dir = abs
+	return o, nil
+}
+
+func cmdServe(args []string) error {
+	return serve(context.Background(), args)
+}
+
+// serve runs the server until ctx ends or the process is asked to stop.
+func serve(parent context.Context, args []string) error {
+	o, err := parseServe(args)
+	if err != nil {
 		return err
 	}
+	dir, listen, sftpListen, domain, origin := o.dir, o.listen, o.sftpListen, o.domain, o.origin
+	certFile, keyFile, maxUploadMiB, shareRoots, confine := o.certFile, o.keyFile, o.maxUploadMiB, o.shareRoots, o.confine
 	if (certFile == "") != (keyFile == "") {
 		return errors.New("-cert and -key go together")
 	}
@@ -103,7 +130,7 @@ func cmdServe(args []string) error {
 		return err
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := signal.NotifyContext(parent, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	cfg := httpapi.DefaultConfig

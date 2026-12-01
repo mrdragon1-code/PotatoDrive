@@ -23,12 +23,17 @@ Usage:
   potatod grant       [-data DIR] -share NAME (-user NAME | -group NAME) -level read|write|admin [-deny]
   potatod sshkey-add  [-data DIR] -user NAME -name LABEL -key FILE.pub
   potatod audit-verify [-data DIR]
+  potatod service     install [serve options] | uninstall | start | stop | status   (Windows)
   potatod version
 
 Run "potatod <command> -h" for the options of one command.
 `
 
 func main() {
+	// Started by Windows as the service: run under the service manager.
+	if runningAsService() {
+		return
+	}
 	if len(os.Args) < 2 {
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)
@@ -52,6 +57,8 @@ func main() {
 		err = cmdAuditVerify(args)
 	case "sshkey-add":
 		err = cmdSSHKeyAdd(args)
+	case "service":
+		err = cmdService(args)
 	case "version", "-version", "--version":
 		fmt.Println("potatod", version)
 	case "help", "-h", "--help":
