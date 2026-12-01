@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Started by hand, for example on a branch that breaks something on purpose
+  # to check that the tests notice.
+  workflow_dispatch:
 
 permissions:
   contents: read
