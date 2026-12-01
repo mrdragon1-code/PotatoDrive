@@ -1,0 +1,126 @@
+name: release
+
+# Pushing a tag such as v0.1.0 builds the server for every system, checks that
+# a second machine with another operating system builds the same bytes, makes
+# the lists of what is inside (SBOM), signs where each file came from, and
+# opens a DRAFT release with all of it. A person publishes the draft.
+#
+# Anyone can check a downloaded file with:
+#   gh attestation verify potatod_0.1.0_linux_amd64 -R mrdragon1-code/PotatoDrive
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install the interface's packages
+        run: npm ci
+        working-directory: web
+      - name: Build every system
+        run: node scripts/release.mjs "$GITHUB_REF_NAME"
+      - name: What is inside (SBOM)
+        run: |
+          set -eu
+          v="${GITHUB_REF_NAME#v}"
+          go install github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@v1.12.0
+          for os in linux windows; do
+            CGO_ENABLED=0 GOOS=$os GOARCH=amd64 "$(go env GOPATH)/bin/cyclonedx-gomod" app -json -licenses \
+              -main cmd/potatod -output "dist/potatod_${v}_${os}.cdx.json" .
+          done
+          # Svelte is a development package but is compiled into what ships,
+          # so the list keeps development packages.
+          (cd web && npx --yes @cyclonedx/cyclonedx-npm@7.0.1 --package-lock-only \
+            --output-format JSON --output-file "../dist/potatod_${v}_web.cdx.json")
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  # The same commit built on Windows must give the same bytes: that is what
+  # lets anyone rebuild a release and trust the sums.
+  rebuild:
+    runs-on: windows-latest
+    steps:
+      # Windows would otherwise turn line endings into CRLF at checkout, and the
+      # program embeds files whose bytes must match the Linux build.
+      - name: Keep line endings as they are in the repository
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install the interface's packages
+        run: npm ci
+        working-directory: web
+      - name: Build every system
+        shell: bash
+        run: node scripts/release.mjs "$GITHUB_REF_NAME"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sums-from-windows
+          path: dist/SHA256SUMS
+          if-no-files-found: error
+
+  release:
+    needs: [build, rebuild]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sums-from-windows
+          path: windows
+      - name: Both machines built the same bytes
+        run: diff -u dist/SHA256SUMS windows/SHA256SUMS
+      - name: The version, as it appears in the file names
+        id: v
+        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+      - name: Sign where the programs came from
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            dist/potatod_*_linux_*
+            dist/potatod_*_windows_*.exe
+            dist/SHA256SUMS
+      - name: Sign what is inside the Linux programs
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/potatod_*_linux_*
+          sbom-path: dist/potatod_${{ steps.v.outputs.version }}_linux.cdx.json
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
+            --title "PotatoDrive $GITHUB_REF_NAME" \
+            --notes "Check a download with: gh attestation verify FILE -R $GITHUB_REPOSITORY, and compare it with SHA256SUMS."
