@@ -1,0 +1,115 @@
+# Security
+
+What PotatoDrive protects, how, and what has been tested. To report a
+weakness, open a private advisory on GitHub (Security, *Report a
+vulnerability*) rather than a public issue.
+
+## Who it is for
+
+A server for people who know each other: a household, a small team, a home
+lab. It is meant to sit on your own network or behind a VPN. It can face the
+internet with a real certificate, but nothing in it has been tested by anyone
+outside the project yet.
+
+## Files
+
+- **One way to the disk.** Every surface (web, SFTP, WebDAV) reaches files
+  through the same layer, built on Go's `os.Root`. A name cannot lead outside
+  the share: not with `..`, absolute paths, links, junctions, Windows device
+  names such as `CON`, or alternate data streams (`file:stream`). Links inside
+  a share are refused rather than followed.
+- **Rules, not accounts of the system.** The server runs as one account of its
+  own; who may do what is decided by its rules (read, write, admin, for people
+  and groups, where a deny wins). Being an administrator of the server gives
+  no access to files.
+- **Uploads never leave half a file.** They are written aside and moved into
+  place when complete; an overwrite keeps the old file until then.
+
+## Signing in
+
+- Passwords are hashed with Argon2id, above the parameters OWASP recommends.
+- A second factor: an authenticator app (with one-time recovery codes) or a
+  passkey. Secrets of the authenticator app are encrypted in the database.
+- Wrong attempts are counted per address and per person: after five, the
+  account and the address wait 30 seconds, then twice as long each time.
+- SFTP accepts SSH keys only, and only the file transfer service: no shell, no
+  commands, no forwarding.
+- WebDAV accepts app tokens only, each one revocable, never the password.
+- A shared link carries a 256-bit token, kept only as a hash; it can have an
+  expiry, a password and a download limit.
+
+## The web
+
+- TLS 1.3 only. Without a certificate of yours, the server makes its own and
+  prints its fingerprint, to compare the first time you connect.
+- The session cookie is `__Host-`, `HttpOnly`, `Secure` and `SameSite=Strict`;
+  requests from other sites are refused.
+- The pages allow no inline script or style (`default-src 'self'`).
+- Files are downloaded as attachments, never shown as pages of the site.
+
+## The audit trail
+
+Sign-ins, refusals, rule changes, links and administration are recorded in a
+chain keyed with HMAC: removing or changing an entry breaks it, and
+`potatod audit-verify` says where.
+
+## On Linux
+
+`packaging/systemd/potatod.service` runs the server as its own user with no
+capabilities, `NoNewPrivileges`, a read-only system (`ProtectSystem=strict`),
+no access to `/home`, a system call filter (`@system-service`), and only the
+address families it needs. Shares outside `/srv/potatodrive` need a drop-in,
+explained in the unit.
+
+Landlock and seccomp inside the program are planned, opt-in at first; they are
+not written yet because they cannot be tested here.
+
+## On Windows
+
+The data folder is given an access list of its own, not inherited from
+`ProgramData` (which every local user can read): only the account that runs
+the server, `SYSTEM` and the Administrators group. Windows has nothing like the systemd sandbox above;
+running the server under a dedicated low-privilege account is planned and not
+done.
+
+## The desktop app
+
+- A server's pages run in the app's window with no way to call the app.
+- The window goes only to the server you chose.
+- A server's own certificate is accepted only after you have compared its
+  fingerprint, and from then on only that certificate for that address. There
+  is no "continue anyway".
+- The server it can run for you listens on this computer only, never runs with
+  administrator rights, and stops with the app.
+
+Details: [desktop/README.md](../desktop/README.md).
+
+## What has been tested
+
+Tested on Windows 11:
+
+- The server's Go tests, including the path confinement matrix (links,
+  junctions, device names, data streams); the link tests run with the
+  privilege to make links.
+- Fuzzing of the path confinement: about 82,000 runs found nothing; a
+  deliberately broken version is caught at once.
+- `govulncheck` and `gosec`: clean, for Linux and Windows builds.
+- 94 browser tests of the web interface, on a desktop and a phone size,
+  including accessibility checks in light and dark.
+- A real Windows drive mapped to `/dav/`: reading, writing, renaming, a
+  read-only person refused and the refusal logged.
+- SFTP with OpenSSH's `sftp`.
+- The desktop app, driven through its real window: 18 tests, and 21 tests of
+  its code. Breaking the certificate check, the navigation rule or the frame
+  rule each makes its own test fail.
+- Release builds give the same bytes twice on the same machine.
+
+Not tested yet:
+
+- Anything on Linux at run time: the tests compile but have only run on
+  Windows. The systemd unit, the Linux file permissions, named pipes in
+  shares, and `davfs2` wait for the project's Linux CI.
+- The desktop app's installer, its tray menu, and passkeys or downloads inside
+  its window.
+- Rebuilding a release on another machine and comparing the sums.
+- Any review by someone outside the project.
