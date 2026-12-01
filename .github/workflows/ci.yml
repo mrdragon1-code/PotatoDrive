@@ -185,6 +185,13 @@ jobs:
           }
           if (Test-Path "$env:ProgramFiles\PotatoDrive") { throw 'the program is still in Program Files' }
           if (-not (Test-Path C:\pd-ci\data\potato.db)) { throw 'the data was not kept' }
+      - name: What the folders look like
+        if: failure()
+        run: |
+          Get-ChildItem -Force C:\pd-ci\docs, C:\pd-ci\late -ErrorAction Continue | Format-Table FullName, Length, Attributes
+          icacls C:\pd-ci C:\pd-ci\docs C:\pd-ci\docs\hello.txt
+          Get-CimInstance Win32_Service -Filter "Name='PotatoDrive'" | Format-List Name, StartName, State, PathName
+          .\potatod.exe help 2>&1 | Select-Object -First 1
       - name: What the service logged
         if: always()
         run: if (Test-Path C:\pd-ci\data\potatod.log) { Get-Content C:\pd-ci\data\potatod.log -Tail 40 }
