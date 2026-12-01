@@ -129,12 +129,12 @@ jobs:
       - name: It serves the shared folder
         run: |
           $ErrorActionPreference = 'Stop'
-          foreach ($i in 1..30) { curl.exe -ksf https://127.0.0.1:8443/api/server *> $null; if ($LASTEXITCODE -eq 0) { break }; Start-Sleep 1 }
-          $jar = New-TemporaryFile
-          curl.exe -ksf -c $jar -H 'Content-Type: application/json' -d '{"name":"ci","password":"correct horse battery staple"}' https://127.0.0.1:8443/api/login | Out-Null
-          $got = curl.exe -ksf -b $jar https://127.0.0.1:8443/api/shares/docs/download/hello.txt
+          . .github\scripts\pd-http.ps1
+          Wait-Pd
+          $jar = Connect-Pd
+          $got = Get-PdFile $jar docs hello.txt
           if ($got -ne 'hello from the disk') { throw "download gave '$got'" }
-          curl.exe -ksf -b $jar -X PUT -H 'Content-Type: application/octet-stream' --data-binary 'from the service' https://127.0.0.1:8443/api/shares/docs/files/up.txt | Out-Null
+          Send-PdFile $jar docs up.txt 'from the service'
           if ((Get-Content -Raw C:\pd-ci\docs\up.txt) -ne 'from the service') { throw 'the upload did not land' }
       - name: It runs as its own low-privilege account, from Program Files
         run: |
@@ -160,9 +160,9 @@ jobs:
           $ErrorActionPreference = 'Stop'
           .\potatod.exe shareadd -name late -path C:\pd-ci\late -data C:\pd-ci\data
           .\potatod.exe grant -share late -user ci -level read -data C:\pd-ci\data
-          $jar = New-TemporaryFile
-          curl.exe -ksf -c $jar -H 'Content-Type: application/json' -d '{"name":"ci","password":"correct horse battery staple"}' https://127.0.0.1:8443/api/login | Out-Null
-          $got = curl.exe -ksf -b $jar https://127.0.0.1:8443/api/shares/late/download/late.txt
+          . .github\scripts\pd-http.ps1
+          $jar = Connect-Pd
+          $got = Get-PdFile $jar late late.txt
           if ($got -ne 'late') { throw "download gave '$got'" }
           # The command line kept the service's access to its data.
           if ((icacls C:\pd-ci\data | Out-String) -notmatch 'NT SERVICE\\PotatoDrive') { throw 'the command line locked the service out' }
