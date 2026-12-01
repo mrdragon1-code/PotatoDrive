@@ -37,12 +37,16 @@ type Report struct {
 	ABI int
 }
 
-// SystemReadOnly are the system files a running server may still read: time
-// zones, and how the machine resolves names.
+// SystemReadOnly are the system folders a running server may still read: the
+// time zone database, for zones looked up by name.
+//
+// Single files such as /etc/localtime or /etc/resolv.conf are left out on
+// purpose. A rule follows the file that is there when it is made, and tools
+// that change them (a new time zone, NetworkManager, systemd-resolved) put a
+// new file in place, which the rule would then refuse hours later. The local
+// time zone is read before confinement instead (Go keeps it), and the server
+// makes no connections of its own, so it never resolves names. Something that
+// does, such as getting certificates from ACME, must revisit this list.
 var SystemReadOnly = []string{
 	"/usr/share/zoneinfo",
-	"/etc/localtime",
-	"/etc/hosts",
-	"/etc/resolv.conf",
-	"/etc/nsswitch.conf",
 }

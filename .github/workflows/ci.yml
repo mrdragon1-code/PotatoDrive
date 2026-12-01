@@ -201,7 +201,11 @@ jobs:
           jar=$(mktemp)
           login() { curl -ksf -c "$jar" -H 'Content-Type: application/json' -d '{"name":"ci","password":"correct horse battery staple"}' https://127.0.0.1:8443/api/login > /dev/null; }
           login
+          # The account is signed in and has the share, so a failed read can
+          # only come from the folder being out of reach.
+          curl -ksf -b "$jar" https://127.0.0.1:8443/api/shares | grep -q '"late"'
           if curl -ksf -b "$jar" https://127.0.0.1:8443/api/shares/late/download/late.txt; then echo "Landlock let the server read a folder it was not given"; exit 1; fi
+          curl -ksf -b "$jar" https://127.0.0.1:8443/api/shares/docs/download/hello.txt > /dev/null
           sudo systemctl restart potatod
           for i in $(seq 1 30); do curl -ksf https://127.0.0.1:8443/api/server > /dev/null && break; sleep 1; done
           login

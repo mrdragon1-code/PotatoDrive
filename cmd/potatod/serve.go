@@ -215,9 +215,9 @@ func confineServer(ctx context.Context, a *app, shareRoots []string, log *slog.L
 	}
 	rw := append([]string{a.dir}, shareRoots...)
 	for _, sh := range shares {
-		if _, err := os.Stat(sh.Root); err != nil {
-			// A share whose folder is gone cannot be allowed; it stays
-			// unavailable, as it would without confinement.
+		if info, err := os.Stat(sh.Root); err != nil || !info.IsDir() {
+			// A share whose folder is gone (or is not a folder) cannot be
+			// allowed; it stays unavailable, as it would without confinement.
 			log.Warn("landlock: a share's folder is missing and stays out of reach", "share", sh.Name, "folder", sh.Root)
 			continue
 		}

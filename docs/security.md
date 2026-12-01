@@ -63,8 +63,9 @@ explained in the unit.
 
 With `potatod serve -landlock`, the kernel also confines the program itself
 (Landlock): it can then reach only its data folder, the shares it has when it
-starts and the `-share-root` folders, and read the time zones and the files
-that say how names resolve. Everything else is refused, reading included, even
+starts and the `-share-root` folders, and read the time zone database. It
+makes no connections of its own, so it does not need the files that say how
+names resolve. Everything else is refused, reading included, even
 if a bug let someone steer the program. It needs Linux 5.19 or newer, and the
 server refuses to start rather than run without it. It is off by default for
 now. A share added from the command line while the server runs, in a folder it

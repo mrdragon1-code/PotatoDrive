@@ -3,8 +3,12 @@
 package sandbox
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"time"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/landlock-lsm/go-landlock/landlock"
 	llsys "github.com/landlock-lsm/go-landlock/landlock/syscall"
@@ -15,9 +19,18 @@ import (
 // library's best-effort mode would otherwise succeed while enforcing nothing,
 // which is the one outcome a person who asked for confinement must not get.
 func Confine(p Paths) (Report, error) {
+	// The local time zone is read once and kept; reading it now means the
+	// confined server never needs /etc/localtime.
+	_ = time.Local.String()
+	_ = time.Now().Local()
+
 	abi, err := llsys.LandlockGetABIVersion()
-	if err != nil || abi < 1 {
+	switch {
+	case errors.Is(err, unix.ENOSYS) || errors.Is(err, unix.EOPNOTSUPP) || (err == nil && abi < 1):
 		return Report{}, fmt.Errorf("%w: this kernel has no Landlock, or it is turned off (see the lsm= boot option)", ErrUnavailable)
+	case err != nil:
+		// Something else stopped the question, such as a container's filter.
+		return Report{}, fmt.Errorf("%w: asking the kernel for Landlock failed: %v", ErrUnavailable, err)
 	}
 	if abi < MinABI {
 		return Report{ABI: abi}, fmt.Errorf("%w: Landlock %d is too old, version %d (Linux 5.19) or newer is needed", ErrUnavailable, abi, MinABI)
@@ -25,7 +38,7 @@ func Confine(p Paths) (Report, error) {
 	for _, dir := range p.ReadWrite {
 		info, err := os.Stat(dir)
 		if err != nil {
-			return Report{ABI: abi}, err
+			return Report{ABI: abi}, fmt.Errorf("a folder to allow cannot be opened: %w", err)
 		}
 		if !info.IsDir() {
 			return Report{ABI: abi}, fmt.Errorf("%s is not a folder", dir)
