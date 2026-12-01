@@ -152,6 +152,25 @@ test.describe.serial('the desktop app', () => {
     await expect(page.getByRole('heading', { name: 'Servers', level: 1 })).toBeVisible();
   });
 
+  test('is not shown inside another page', async () => {
+    const { page } = app;
+    // Only the app's own page can frame it at all, and it must not show up there.
+    await page.evaluate(() => {
+      const frame = document.createElement('iframe');
+      frame.id = 'trap';
+      frame.src = location.href;
+      document.body.append(frame);
+    });
+    await page.waitForTimeout(1500);
+    const inner = page.frames().filter((f) => f !== page.mainFrame());
+    for (const frame of inner) {
+      // A refused frame shows the browser's own error page, which is fine.
+      expect(await frame.getByRole('heading', { name: 'Servers' }).count(), `the picker was shown inside a frame at ${frame.url()}`).toBe(0);
+      expect(await frame.getByRole('button', { name: 'Connect' }).count()).toBe(0);
+    }
+    await page.evaluate(() => document.getElementById('trap')?.remove());
+  });
+
   test('removes a server from the list', async () => {
     const { page } = app;
     await page.getByRole('button', { name: /^Remove / }).click();

@@ -151,7 +151,7 @@ impl Local {
         let mut slot = self.running.lock().map_err(|_| "internal error".to_string())?;
         if let Some(run) = slot.as_mut() {
             if run.child.try_wait().ok().flatten().is_none() {
-                return self.started();
+                return self.verified();
             }
             *slot = None;
         }
@@ -177,6 +177,10 @@ impl Local {
             command.creation_flags(job::CREATE_NO_WINDOW);
         }
         let mut child = command.spawn().map_err(|e| format!("The server could not be started: {e}"))?;
+        // For the instant between starting it and tying it to the app, a crash of
+        // the app would leave the server running. The standard library cannot
+        // start a process suspended, and the window is a few microseconds; the
+        // next start would say that the port is in use.
         #[cfg(windows)]
         let job = match job::Job::new().and_then(|j| j.add(&child).map(|()| j)) {
             Ok(job) => job,
@@ -200,13 +204,26 @@ impl Local {
             _job: job,
         });
         drop(slot);
-        self.remember(true)?;
+        // The server is running either way; failing to write the setting only
+        // means it will not start by itself next time.
+        let _ = self.remember(true);
         self.started()
     }
 
     fn started(&self) -> Result<Started, String> {
         let pin = pin_from_file(&self.data().join("tls").join("cert.pem")).ok_or("The server's certificate could not be read")?;
         Ok(Started { origin: format!("https://{}", address()), pin })
+    }
+
+    /// `started`, once what answers on the port has been seen to have that certificate.
+    fn verified(&self) -> Result<Started, String> {
+        let started = self.started()?;
+        let seen = probe::probe(&probe_url()?)?;
+        if is_ours(&started.pin, &seen.fingerprint) {
+            Ok(started)
+        } else {
+            Err(format!("Something else is answering on port {PORT}, with another certificate"))
+        }
     }
 
     pub fn stop(&self) -> Result<(), String> {
@@ -219,6 +236,11 @@ impl Local {
 }
 
 fn add_admin(exe: &Path, data: &Path, name: &str, password: &str) -> Result<(), String> {
+    // The password is read as one line, so a line break would cut it short and
+    // set a different password than the one typed.
+    if name.contains(['\n', '\r', '\0']) || password.contains(['\n', '\r', '\0']) {
+        return Err("The name and the password cannot contain line breaks".into());
+    }
     let mut command = Command::new(exe);
     command
         .args(["useradd", "-name", name, "-admin", "-data"])
@@ -273,8 +295,14 @@ fn add_admin(exe: &Path, data: &Path, name: &str, password: &str) -> Result<(), 
     Err(said.trim().trim_start_matches("potatod:").trim().to_string())
 }
 
+/// Where the server is looked at while it starts: its own address, not the
+/// name `localhost`, which may lead to another program listening on `::1`.
+fn probe_url() -> Result<Url, String> {
+    Url::parse(&format!("https://127.0.0.1:{PORT}")).map_err(|e| e.to_string())
+}
+
 fn wait_until_ready(child: &mut Child, cert_file: &Path) -> Result<(), String> {
-    let url = Url::parse(&format!("https://{}", address())).map_err(|e| e.to_string())?;
+    let url = probe_url()?;
     let deadline = Instant::now() + START_WITHIN;
     while Instant::now() < deadline {
         if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
@@ -424,6 +452,15 @@ mod tests {
         assert!(!local.settings().enabled);
         fs::write(local.settings_file(), "{{{").unwrap();
         assert!(!local.settings().enabled);
+    }
+
+    #[test]
+    fn a_line_break_cannot_cut_the_password_short() {
+        let any = Path::new("not-run");
+        for (name, password) in [("a\nb", "secret"), ("a", "sec\nret"), ("a", "sec\rret"), ("a\0", "x"), ("a", "x\0y")] {
+            let said = add_admin(any, any, name, password).unwrap_err();
+            assert!(said.contains("line breaks"), "{name:?} {password:?}: {said}");
+        }
     }
 
     #[test]

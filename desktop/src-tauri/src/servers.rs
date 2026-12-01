@@ -1,7 +1,12 @@
 //! The servers a person has added, kept in a small JSON file in the app's own
 //! data folder.
 
-use std::{fs, io::Write, path::{Path, PathBuf}};
+use std::{
+    fs,
+    io::Write,
+    path::{Path, PathBuf},
+    sync::Mutex,
+};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -95,14 +100,27 @@ impl Server {
 
 pub struct Store {
     file: PathBuf,
+    /// The list as last read or written. Asking for it must not read the file
+    /// again: the web view asks on every certificate it has to judge.
+    cache: Mutex<Option<Vec<Server>>>,
 }
 
 impl Store {
     pub fn new(dir: &Path) -> Store {
-        Store { file: dir.join("servers.json") }
+        Store { file: dir.join("servers.json"), cache: Mutex::new(None) }
     }
 
     pub fn list(&self) -> Result<Vec<Server>, String> {
+        let mut cache = self.cache.lock().map_err(|_| "internal error".to_string())?;
+        if let Some(list) = cache.as_ref() {
+            return Ok(list.clone());
+        }
+        let list = self.read()?;
+        *cache = Some(list.clone());
+        Ok(list)
+    }
+
+    fn read(&self) -> Result<Vec<Server>, String> {
         let text = match fs::read_to_string(&self.file) {
             Ok(text) => text,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -117,18 +135,28 @@ impl Store {
 
     /// Adds a server, or replaces the one with the same address.
     pub fn upsert(&self, server: Server) -> Result<(), String> {
-        let mut list = self.list()?;
-        match list.iter_mut().find(|s| s.id == server.id) {
+        self.change(|list| match list.iter_mut().find(|s| s.id == server.id) {
             Some(existing) => *existing = server,
             None => list.push(server),
-        }
-        self.save(&list)
+        })
     }
 
     pub fn remove(&self, id: &str) -> Result<(), String> {
-        let mut list = self.list()?;
-        list.retain(|s| s.id != id);
-        self.save(&list)
+        self.change(|list| list.retain(|s| s.id != id))
+    }
+
+    /// Applies a change to the list and saves it; the list in memory changes
+    /// only if the file did.
+    fn change(&self, apply: impl FnOnce(&mut Vec<Server>)) -> Result<(), String> {
+        let mut cache = self.cache.lock().map_err(|_| "internal error".to_string())?;
+        let mut list = match cache.as_ref() {
+            Some(list) => list.clone(),
+            None => self.read()?,
+        };
+        apply(&mut list);
+        self.save(&list)?;
+        *cache = Some(list);
+        Ok(())
     }
 
     /// Writes the list next to its final place and renames it, so a crash
@@ -232,6 +260,30 @@ mod tests {
         let body = serde_json::to_string(&[plain_http, elsewhere, bad_pin, with_path, good.clone()]).unwrap();
         fs::write(dir.path().join("servers.json"), body).unwrap();
         assert_eq!(store.list().unwrap(), vec![good]);
+    }
+
+    #[test]
+    fn asking_for_the_list_does_not_read_the_file_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path());
+        let url = parse_address("nas.local").unwrap();
+        store.upsert(Server::new(&url, "kept", None)).unwrap();
+        // Whatever happens to the file now, the list the program works from stays.
+        fs::write(dir.path().join("servers.json"), "[]").unwrap();
+        assert_eq!(store.list().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_change_that_cannot_be_saved_is_not_kept_in_memory() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path());
+        let url = parse_address("nas.local").unwrap();
+        store.upsert(Server::new(&url, "first", None)).unwrap();
+        // The place the temporary file goes is taken by a folder.
+        fs::create_dir(dir.path().join("servers.json.tmp")).unwrap();
+        let other = parse_address("other.local").unwrap();
+        assert!(store.upsert(Server::new(&other, "second", None)).is_err());
+        assert_eq!(store.list().unwrap().len(), 1);
     }
 
     #[test]
