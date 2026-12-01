@@ -21,7 +21,7 @@ import (
 func layout(t *testing.T) (root string) {
 	t.Helper()
 	root = lltest.TempDir(t)
-	for _, d := range []string{"data", "share/a", "share/b", "other", "ro"} {
+	for _, d := range []string{"data", "share/a", "share/b", "other", "ro", "etc"} {
 		if err := os.MkdirAll(filepath.Join(root, d), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -30,6 +30,8 @@ func layout(t *testing.T) (root string) {
 		"share/a/file.txt": "in the share",
 		"other/secret":     "outside",
 		"ro/zone":          "read only",
+		"etc/hosts":        "a single file",
+		"etc/passwd":       "next to it",
 	} {
 		if err := os.WriteFile(filepath.Join(root, f), []byte(body), 0o644); err != nil {
 			t.Fatal(err)
@@ -42,7 +44,8 @@ func confine(t *testing.T, root string) {
 	t.Helper()
 	rep, err := Confine(Paths{
 		ReadWrite: []string{filepath.Join(root, "data"), filepath.Join(root, "share")},
-		ReadOnly:  []string{filepath.Join(root, "ro"), filepath.Join(root, "missing-is-fine")},
+		// A folder, a single file (like /etc/hosts) and a path that does not exist.
+		ReadOnly: []string{filepath.Join(root, "ro"), filepath.Join(root, "etc", "hosts"), filepath.Join(root, "missing-is-fine")},
 	})
 	if err != nil {
 		t.Fatalf("Confine: %v", err)
@@ -85,6 +88,8 @@ func TestTheAllowedFoldersStayUsable(t *testing.T) {
 		allowed(t, "remove", os.Remove(filepath.Join(share, "b", "moved.txt")))
 		allowed(t, "write in the data folder", os.WriteFile(filepath.Join(root, "data", "potato.db"), []byte("x"), 0o600))
 		_, err = os.ReadFile(filepath.Join(root, "ro", "zone"))
+		allowed(t, "read in a read-only folder", err)
+		_, err = os.ReadFile(filepath.Join(root, "etc", "hosts"))
 		allowed(t, "read a read-only file", err)
 	})
 }
@@ -102,6 +107,10 @@ func TestEverythingElseIsRefused(t *testing.T) {
 		refused(t, "list outside", err)
 		refused(t, "write outside", os.WriteFile(filepath.Join(root, "other", "new"), []byte("x"), 0o644))
 		refused(t, "write in a read-only folder", os.WriteFile(filepath.Join(root, "ro", "zone"), []byte("x"), 0o644))
+		refused(t, "write a read-only file", os.WriteFile(filepath.Join(root, "etc", "hosts"), []byte("x"), 0o644))
+		// Allowing one file does not open the folder it is in.
+		_, err = os.ReadFile(filepath.Join(root, "etc", "passwd"))
+		refused(t, "read next to a read-only file", err)
 		refused(t, "move out of the share", os.Rename(filepath.Join(root, "share", "a", "file.txt"), filepath.Join(root, "other", "stolen")))
 		// A link inside a share that points outside leads nowhere either.
 		allowed(t, "make a link", os.Symlink(filepath.Join(root, "other", "secret"), filepath.Join(root, "share", "a", "link")))

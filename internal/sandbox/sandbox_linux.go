@@ -36,7 +36,26 @@ func Confine(p Paths) (Report, error) {
 	// the check above makes sure that is at least MinABI, so "best effort"
 	// here can only drop rights added after version 2, never the whole thing.
 	cfg := landlock.V7.BestEffort()
-	rules := []landlock.Rule{landlock.RODirs(p.ReadOnly...).IgnoreIfMissing()}
+	// Landlock refuses rights on a file that only make sense for a folder, so
+	// each read-only path gets the kind of rule that fits what it is.
+	var roDirs, roFiles []string
+	for _, p := range p.ReadOnly {
+		switch info, err := os.Stat(p); {
+		case err != nil:
+			// Missing on this system: nothing to allow.
+		case info.IsDir():
+			roDirs = append(roDirs, p)
+		default:
+			roFiles = append(roFiles, p)
+		}
+	}
+	var rules []landlock.Rule
+	if len(roDirs) > 0 {
+		rules = append(rules, landlock.RODirs(roDirs...))
+	}
+	if len(roFiles) > 0 {
+		rules = append(rules, landlock.ROFiles(roFiles...))
+	}
 	if len(p.ReadWrite) > 0 {
 		rules = append(rules, landlock.RWDirs(p.ReadWrite...).WithRefer())
 	}
