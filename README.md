@@ -55,6 +55,20 @@ The server is meant for your own network or a VPN. To reach it from the
 internet, give it a real certificate with `-cert` and `-key` and read
 [docs/security.md](docs/security.md) first.
 
+On Windows, run it as a service, from a terminal opened as administrator:
+
+```
+potatod service install -domain nas.local     # same options as serve
+potatod service status                        # also: start, stop, uninstall
+```
+
+The service runs as its own low-privilege account, `NT SERVICE\PotatoDrive`,
+from a copy in `%ProgramFiles%\PotatoDrive`, and starts with Windows. That
+account can open only what it is given: installing the service gives it each
+share's folder and each `-share-root`, `potatod shareadd` gives it new shares,
+and `potatod service uninstall` takes all of that back (the data is kept). Its
+log is `potatod.log` in the data folder.
+
 On Linux, `packaging/systemd/potatod.service` runs it as a locked-down service.
 Add `-landlock` to have the kernel confine it to its own folders as well (Linux
 5.19 or newer; see [docs/security.md](docs/security.md#on-linux)).

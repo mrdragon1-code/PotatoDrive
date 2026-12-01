@@ -78,9 +78,19 @@ not by the program.
 
 The data folder is given an access list of its own, not inherited from
 `ProgramData` (which every local user can read): only the account that runs
-the server, `SYSTEM` and the Administrators group. Windows has nothing like the systemd sandbox above;
-running the server under a dedicated low-privilege account is planned and not
-done.
+the server, `SYSTEM` and the Administrators group.
+
+`potatod service install` runs the server as a Windows service under
+`NT SERVICE\PotatoDrive`, a virtual account with few rights that exists only
+while the service is installed. The program it starts is a copy in
+`%ProgramFiles%\PotatoDrive`, where only administrators can write, so nobody
+else can swap it. The account is given Modify (not the right to change
+permissions) on each share's folder and each `-share-root`, nothing else, and
+uninstalling takes exactly those entries back.
+
+Windows has nothing like Landlock: a bug that let someone steer the service
+would reach whatever that account can reach, which includes what the
+`Users` and `Authenticated Users` groups may read on the machine.
 
 ## The desktop app
 
@@ -113,6 +123,13 @@ Tested on Windows 11:
   its code. Breaking the certificate check, the navigation rule or the frame
   rule each makes its own test fail.
 - Release builds give the same bytes twice on the same machine.
+
+Tested on Windows in the project's CI on every push: the service installed
+for real, with shared folders closed to everyone but administrators. It
+serves and accepts files, runs as `NT SERVICE\PotatoDrive` from Program
+Files, its data folder admits only the right accounts, a share added while it
+runs works at once, and uninstalling leaves no service, permission or program
+behind. With the granting of folders broken on purpose, the check fails.
 
 Tested on Linux (Ubuntu, in the project's CI on every push):
 
