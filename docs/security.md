@@ -104,11 +104,19 @@ Tested on Windows 11:
   rule each makes its own test fail.
 - Release builds give the same bytes twice on the same machine.
 
+Tested on Linux (Ubuntu, in the project's CI on every push):
+
+- All the server's Go tests, with the race detector, including links that
+  point outside a share, named pipes and the private data folder.
+- The fuzzing of the path confinement, with links outside the share.
+- The browser tests of the web interface.
+- The server running under `packaging/systemd/potatod.service`: it answers,
+  signs people in, reads and writes files, and runs with no capabilities,
+  `NoNewPrivs`, a system call filter, a read-only `/etc` and no `/home`.
+
 Not tested yet:
 
-- Anything on Linux at run time: the tests compile but have only run on
-  Windows. The systemd unit, the Linux file permissions, named pipes in
-  shares, and `davfs2` wait for the project's Linux CI.
+- `davfs2` and other Linux WebDAV clients; SFTP clients other than OpenSSH.
 - The desktop app's installer, its tray menu, and passkeys or downloads inside
   its window.
 - Rebuilding a release on another machine and comparing the sums.

@@ -23,7 +23,17 @@ jobs:
       - name: Vet
         run: go vet ./...
       - name: Test
-        run: go test -race ./...
+        shell: bash
+        run: |
+          status=0
+          go test -race -v ./... > test.log 2>&1 || status=$?
+          if [ "$status" -ne 0 ]; then cat test.log; else grep -E '^(ok|FAIL)' test.log; fi
+          exit "$status"
+      # A skipped test passes silently; this says which ones did not run here, and why.
+      - name: Tests that were skipped
+        if: always()
+        shell: bash
+        run: grep -A1 -- '--- SKIP' test.log || echo "none"
 
   # The interface is type-checked, built within its size budget, and driven in
   # a real browser against a real server (tests, accessibility in both themes,

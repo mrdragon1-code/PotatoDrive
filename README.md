@@ -21,9 +21,8 @@ not code. Licence: AGPL-3.0.
 
 Version 0.1, not released yet. What is built and tested, and on what, is in
 [docs/security.md](docs/security.md#what-has-been-tested). In short: the
-server, its web interface and the desktop app are tested on Windows; the Linux
-side compiles and is tested only where noted, until the project's Linux CI has
-run.
+server and its web interface are tested on Windows and Linux, the Linux
+service under its systemd sandbox; the desktop app on Windows only.
 
 ## Start a server
 
