@@ -16,9 +16,9 @@ function Invoke-Pd {
 function Connect-Pd {
     # The body goes from a file, so no shell can change its quotes.
     $body = New-TemporaryFile
-    Set-Content -NoNewline $body '{"name":"ci","password":"correct horse battery staple"}'
+    [IO.File]::WriteAllText($body.FullName, '{"name":"ci","password":"correct horse battery staple"}')
     $jar = New-TemporaryFile
-    Invoke-Pd -What 'sign in' -CurlArgs @('-c', $jar, '-H', 'Content-Type: application/json', '--data-binary', "@$body", "$PdBase/api/login") | Out-Null
+    Invoke-Pd -What 'sign in' -CurlArgs @('-c', $jar, '-H', 'Content-Type: application/json', '--data-binary', "@$($body.FullName)", "$PdBase/api/login") | Out-Null
     Remove-Item $body
     return $jar
 }
@@ -31,8 +31,8 @@ function Get-PdFile {
 function Send-PdFile {
     param($Jar, [string]$Share, [string]$Path, [string]$Text)
     $f = New-TemporaryFile
-    Set-Content -NoNewline $f $Text
-    Invoke-Pd -What "upload $Share/$Path" -CurlArgs @('-b', $Jar, '-X', 'PUT', '-H', 'Content-Type: application/octet-stream', '--data-binary', "@$f", "$PdBase/api/shares/$Share/files/$Path") | Out-Null
+    [IO.File]::WriteAllText($f.FullName, $Text)
+    Invoke-Pd -What "upload $Share/$Path" -CurlArgs @('-b', $Jar, '-X', 'PUT', '-H', 'Content-Type: application/octet-stream', '--data-binary', "@$($f.FullName)", "$PdBase/api/shares/$Share/files/$Path") | Out-Null
     Remove-Item $f
 }
 
